@@ -1,0 +1,23 @@
+# Handoff
+
+State (17 Dec 2026): first version. Addon in `addons/model_override/`, demo in `demo/`,
+headless checks in `tools/` (check_scripts: all load; test_model_override: 30 pass on
+Godot 4.8-stable).
+
+Pieces:
+- `model_override.gd` (ModelOverride, static): settings in user://model_override.cfg,
+  map in <folder>/model_map.cfg, registry in res://model_placeholders.cfg, finding by name,
+  loading (PackedScene, Mesh, run-time glTF outside res://), extras, warn-once fallbacks.
+  Cache is id -> PackedScene or Mesh (no Node templates, so nothing leaks at exit).
+- `model_slot.gd` (ModelSlot): swaps in _ready (not in the editor), keeps Marker3D
+  children, dicAttach moves nodes onto markers.
+- `dock/model_override_dock.gd`: an EditorDock (4.8 API, add_dock), built in code.
+  Edits save straight away (on Enter / leaving a field / spin change).
+- `dock/slot_scanner.gd`: finds ModelSlots by reading .tscn text (ext_resource for
+  model_slot.gd, then `script = ExtResource(id)` and `strModelId = "..."` in a node block).
+  Doesn't see a strModelId overridden on an instanced scene.
+- `plugin.gd`: on editor start makes res://user_models/{meshes,scenes,materials} if missing
+  and adds /user_models/ to .gitignore if missing.
+
+Not done yet / ideas: preview of your model in the editor viewport (the slot only swaps at
+run time); groups for .glb models via the map; wiring into SnowTrain (loco, carriages).
