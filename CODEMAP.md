@@ -50,14 +50,14 @@ The models folder is `res://user_models` (gitignored) unless another is set in t
 **`tools/`: headless checks** (commands in the README)
 - `check_scripts.gd`: loads every script and shader to catch errors.
 - `test_model_override.gd`: tests ModelOverride, ModelSlot and the scanner, with the demo
-  scene and a throwaway folder. Resets this machine's ModelOverride settings to defaults.
+  scene and a throwaway folder. Puts this machine's ModelOverride settings back afterwards.
 
 ## Using it in another project
 
 Copy `addons/model_override/` and enable the plugin; see "Drop it in" and "Registering
 placeholders" in the README. The game also needs its own `model_placeholders.cfg` if it calls
-`instantiate(id)` (the dock writes it). Godot doesn't export `.cfg` files by
-default, so add that file to the export preset's non-resource filter. Nothing in `demo/` or `tools/` is needed.
+`instantiate(id)` (the dock writes it). See "Exporting a
+game" in the README for the two export filters to set. Nothing in `demo/` or `tools/` is needed.
 
 ## Where to start for common jobs
 

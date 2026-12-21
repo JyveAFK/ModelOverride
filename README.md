@@ -110,6 +110,18 @@ So a model drops straight in where the placeholder was:
 - Groups and scripts don't come from `.glb`. If the game needs them (e.g. a `wheels`
   group), wrap the `.glb` in a small `.tscn` in `user_models/scenes/` and add them there.
 
+## Exporting a game
+
+Two settings in the export preset (Project > Export > Resources):
+
+- **Filters to export non-resource files/folders:** add `model_placeholders.cfg` if the game
+  uses `ModelOverride.instantiate("id")`. Godot leaves `.cfg` files out by default, and
+  without it those placeholders come back as null in the exported game. ModelSlot nodes
+  don't need it.
+- **Filters to exclude files/folders from project:** add `user_models/*` to keep your own
+  models out of the build. Git ignores that folder, but a normal export includes it, and
+  models named after their id would be used.
+
 ## Updating
 
 Your files are only in `user_models/` and `user://`, so updating is just replacing the
@@ -123,6 +135,7 @@ whole repo won't work: it has its own `project.godot`, and Godot skips folders w
   crates made from code. Drop a model at `user_models/scenes/demo/engine.glb` and run.
 - `tools/check_scripts.gd`: loads every script to catch errors.
   `godot --headless --path . -s tools/check_scripts.gd`
-- `tools/test_model_override.gd`: 30 checks of finding by name, the map, extras,
-  fallbacks, run-time glTF, ModelSlot swaps and markers, and the dock's scanner.
+- `tools/test_model_override.gd`: 31 checks of finding by name, the map, extras,
+  fallbacks, run-time glTF, ModelSlot swaps and markers, and the dock's scanner. Your own
+  settings are put back afterwards.
   `godot --headless --path . -s tools/test_model_override.gd`
