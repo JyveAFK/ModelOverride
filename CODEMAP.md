@@ -37,7 +37,8 @@ The models folder is `res://user_models` (gitignored) unless another is set in t
 
 **`addons/model_override/`: editor only**
 - `plugin.gd` (set in `plugin.cfg`): adds and removes the dock; makes `user_models/` and its
-  `.gitignore` line when missing.
+  `.gitignore` line when missing; adds the export step below.
+- `export_files.gd`: puts `model_placeholders.cfg` into every exported game.
 - `dock/model_override_dock.gd`: the Models dock. UI built in code; reads and writes through
   ModelOverride. Also holds the `.gitignore` helpers `plugin.gd` uses.
 - `dock/slot_scanner.gd` (`ModelSlotScanner`): finds ModelSlots by reading `.tscn` text.
@@ -57,7 +58,7 @@ The models folder is `res://user_models` (gitignored) unless another is set in t
 Copy `addons/model_override/` and enable the plugin; see "Drop it in" and "Registering
 placeholders" in the README. The game also needs its own `model_placeholders.cfg` if it calls
 `instantiate(id)` (the dock writes it). See "Exporting a
-game" in the README for the two export filters to set. Nothing in `demo/` or `tools/` is needed.
+game" in the README for the export filter to set. Nothing in `demo/` or `tools/` is needed.
 
 ## Where to start for common jobs
 

@@ -18,6 +18,9 @@ Pieces:
   Doesn't see a strModelId overridden on an instanced scene.
 - `plugin.gd`: on editor start makes res://user_models/{meshes,scenes,materials} if missing
   and adds /user_models/ to .gitignore if missing.
+- `export_files.gd`: an EditorExportPlugin (added by plugin.gd) that puts
+  model_placeholders.cfg into every export; SnowTrain's web build had no buildings, people or
+  cab levers without it. It has no class_name, because its base class isn't in exported games.
 
 Not done yet / ideas: preview of your model in the editor viewport (the slot only swaps at
 run time); groups for .glb models via the map; wiring into SnowTrain (loco, carriages).
