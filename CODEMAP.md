@@ -56,7 +56,8 @@ The models folder is `res://user_models` (gitignored) unless another is set in t
 
 Copy `addons/model_override/` and enable the plugin; see "Drop it in" and "Registering
 placeholders" in the README. The game also needs its own `model_placeholders.cfg` if it calls
-`instantiate(id)` (the dock writes it). Nothing in `demo/` or `tools/` is needed.
+`instantiate(id)` (the dock writes it). Godot doesn't export `.cfg` files by
+default, so add that file to the export preset's non-resource filter. Nothing in `demo/` or `tools/` is needed.
 
 ## Where to start for common jobs
 
