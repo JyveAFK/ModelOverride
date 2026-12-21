@@ -112,12 +112,14 @@ So a model drops straight in where the placeholder was:
 
 ## Exporting a game
 
-Two settings in the export preset (Project > Export > Resources):
+With the plugin enabled, `model_placeholders.cfg` goes into every export by itself (Godot
+leaves `.cfg` files out by default, and without it everything made with
+`ModelOverride.instantiate("id")` is missing in the exported game). With the plugin off, add
+`model_placeholders.cfg` to the export preset's **Filters to export non-resource
+files/folders** yourself. ModelSlot nodes don't need it.
 
-- **Filters to export non-resource files/folders:** add `model_placeholders.cfg` if the game
-  uses `ModelOverride.instantiate("id")`. Godot leaves `.cfg` files out by default, and
-  without it those placeholders come back as null in the exported game. ModelSlot nodes
-  don't need it.
+One setting in the export preset (Project > Export > Resources):
+
 - **Filters to exclude files/folders from project:** add `user_models/*` to keep your own
   models out of the build. Git ignores that folder, but a normal export includes it, and
   models named after their id would be used.
