@@ -15,6 +15,9 @@ func _init() -> void:
 
 
 func _run() -> void:
+	# This machine's settings, put back at the end (the checks below change them).
+	var bolHadSettings := FileAccess.file_exists(ModelOverride.STR_SETTINGS_PATH)
+	var arrSettings := FileAccess.get_file_as_bytes(ModelOverride.STR_SETTINGS_PATH) if bolHadSettings else PackedByteArray()
 	_clear_folder(STR_FOLDER)
 	ModelOverride.set_enabled(true)
 	ModelOverride.set_other_folder(true, STR_FOLDER)
@@ -113,12 +116,23 @@ func _run() -> void:
 	_check(ModelOverride.get_registered_placeholders().get("demo/crate", "") == "res://demo/placeholders/crate.tscn", "registry read")
 
 	# Put things back.
-	ModelOverride.set_enabled(true)
-	ModelOverride.set_other_folder(false, "")
-	DirAccess.remove_absolute(ModelOverride.STR_SETTINGS_PATH)
+	_restore_settings(bolHadSettings, arrSettings)
+	_check(FileAccess.file_exists(ModelOverride.STR_SETTINGS_PATH) == bolHadSettings \
+			and (not bolHadSettings or FileAccess.get_file_as_bytes(ModelOverride.STR_SETTINGS_PATH) == arrSettings), "settings put back")
 	_clear_folder(STR_FOLDER)
 	print("[test_model_override] %d passed, %d failed" % [_intPassed, _intFailed])
 	quit(1 if _intFailed > 0 else 0)
+
+
+func _restore_settings(bolHadSettings: bool, arrSettings: PackedByteArray) -> void:
+	if bolHadSettings:
+		var filOut := FileAccess.open(ModelOverride.STR_SETTINGS_PATH, FileAccess.WRITE)
+		if filOut != null:
+			filOut.store_buffer(arrSettings)
+			filOut.close()
+	else:
+		DirAccess.remove_absolute(ModelOverride.STR_SETTINGS_PATH)
+	ModelOverride.reload()
 
 
 func _check(bolOk: bool, strWhat: String) -> void:

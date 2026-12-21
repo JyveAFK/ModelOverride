@@ -1,7 +1,7 @@
 # Handoff
 
 State (17 Dec 2026): first version. Addon in `addons/model_override/`, demo in `demo/`,
-headless checks in `tools/` (check_scripts: all load; test_model_override: 30 pass on
+headless checks in `tools/` (check_scripts: all load; test_model_override: 31 pass on
 Godot 4.8-stable).
 
 Pieces:
