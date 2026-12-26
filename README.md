@@ -77,7 +77,8 @@ user_models/              (gitignored)
 ```
 
 Either name a file after its id and it's picked up automatically, or pick any file for an
-id in the dock. The map file looks like this (anything left at its default isn't written):
+id in the dock. A running game remembers what it found: after adding a file while it runs, call
+`ModelOverride.reload()` (or start it again). The map file looks like this (anything left at its default isn't written):
 
 ```ini
 [train/engine]
@@ -137,7 +138,7 @@ whole repo won't work: it has its own `project.godot`, and Godot skips folders w
   crates made from code. Drop a model at `user_models/scenes/demo/engine.glb` and run.
 - `tools/check_scripts.gd`: loads every script to catch errors.
   `godot --headless --path . -s tools/check_scripts.gd`
-- `tools/test_model_override.gd`: 31 checks of finding by name, the map, extras,
+- `tools/test_model_override.gd`: 33 checks of finding by name, the map, extras,
   fallbacks, run-time glTF, ModelSlot swaps and markers, and the dock's scanner. Your own
   settings are put back afterwards.
   `godot --headless --path . -s tools/test_model_override.gd`
