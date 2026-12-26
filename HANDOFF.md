@@ -1,7 +1,7 @@
 # Handoff
 
 State (17 Dec 2026): first version. Addon in `addons/model_override/`, demo in `demo/`,
-headless checks in `tools/` (check_scripts: all load; test_model_override: 31 pass on
+headless checks in `tools/` (check_scripts: all load; test_model_override: 33 pass on
 Godot 4.8-stable).
 
 Pieces:
@@ -9,6 +9,9 @@ Pieces:
   map in <folder>/model_map.cfg, registry in res://model_placeholders.cfg, finding by name,
   loading (PackedScene, Mesh, run-time glTF outside res://), extras, warn-once fallbacks.
   Cache is id -> PackedScene or Mesh (no Node templates, so nothing leaks at exit).
+  While the game runs it also remembers ids with no model of yours and the placeholder scenes
+  (26 Dec 2026; each instantiate() used to look on disk again, 1 to 2 ms). The editor doesn't,
+  as files come and go there; reload() forgets it all.
 - `model_slot.gd` (ModelSlot): swaps in _ready (not in the editor), keeps Marker3D
   children, dicAttach moves nodes onto markers.
 - `dock/model_override_dock.gd`: an EditorDock (4.8 API, add_dock), built in code.
