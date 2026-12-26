@@ -30,6 +30,20 @@ func _run() -> void:
 	_check(nodCrate != null and nodCrate.name == "Crate", "crate from code is the placeholder")
 	nodCrate.free()
 
+	# What was found (or not) is remembered, so a second one never goes back to the disk.
+	var intFirst := Time.get_ticks_usec()
+	for intI: int in 200:
+		ModelOverride.instantiate("demo/crate").free()
+	var fltEach := float(Time.get_ticks_usec() - intFirst) / 200.0
+	_check(fltEach < 300.0, "another crate is quick (%.0f us)" % fltEach)
+	_save_engine_scene(STR_FOLDER + "/scenes/demo/crate.tscn")
+	ModelOverride.reload()
+	nodCrate = ModelOverride.instantiate("demo/crate")
+	_check(nodCrate != null and nodCrate.name != "Crate", "a model added later is found after reload()")
+	nodCrate.free()
+	DirAccess.remove_absolute(STR_FOLDER + "/scenes/demo/crate.tscn")
+	ModelOverride.reload()
+
 	# An engine found by name: scenes/demo/engine.tscn with its own Smoke marker.
 	_save_engine_scene(STR_FOLDER + "/scenes/demo/engine.tscn")
 	ModelOverride.reload()
