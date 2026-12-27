@@ -78,7 +78,7 @@ user_models/              (gitignored)
 
 Either name a file after its id and it's picked up automatically, or pick any file for an
 id in the dock. A running game remembers what it found: after adding a file while it runs, call
-`ModelOverride.reload()` (or start it again). The map file looks like this (anything left at its default isn't written):
+`ModelOverride.read_again()` (or start it again). The map file looks like this (anything left at its default isn't written):
 
 ```ini
 [train/engine]
