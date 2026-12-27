@@ -37,16 +37,23 @@ func _run() -> void:
 	var fltEach := float(Time.get_ticks_usec() - intFirst) / 200.0
 	_check(fltEach < 300.0, "another crate is quick (%.0f us)" % fltEach)
 	_save_engine_scene(STR_FOLDER + "/scenes/demo/crate.tscn")
-	ModelOverride.reload()
+	var arrHeard: Array[bool] = []
+	var cbHeard := func() -> void: arrHeard.append(true)
+	var objNotifier := ModelOverride.notifier()
+	objNotifier.changed.connect(cbHeard)
+	ModelOverride.read_again()
+	_check(arrHeard.size() == 1, "read_again() sends changed once (%d)" % arrHeard.size())
+	_check(ModelOverride.notifier() == objNotifier, "and whoever listened still hears the next change")
+	objNotifier.changed.disconnect(cbHeard)
 	nodCrate = ModelOverride.instantiate("demo/crate")
-	_check(nodCrate != null and nodCrate.name != "Crate", "a model added later is found after reload()")
+	_check(nodCrate != null and nodCrate.name != "Crate", "a model added later is found after read_again()")
 	nodCrate.free()
 	DirAccess.remove_absolute(STR_FOLDER + "/scenes/demo/crate.tscn")
-	ModelOverride.reload()
+	ModelOverride.read_again()
 
 	# An engine found by name: scenes/demo/engine.tscn with its own Smoke marker.
 	_save_engine_scene(STR_FOLDER + "/scenes/demo/engine.tscn")
-	ModelOverride.reload()
+	ModelOverride.read_again()
 	_check(ModelOverride.describe("demo/engine").begins_with("by name: scenes/demo/engine.tscn"), "engine found by name (%s)" % ModelOverride.describe("demo/engine"))
 
 	var nodDemo: Node3D = (load("res://demo/demo.tscn") as PackedScene).instantiate()
@@ -146,7 +153,7 @@ func _restore_settings(bolHadSettings: bool, arrSettings: PackedByteArray) -> vo
 			filOut.close()
 	else:
 		DirAccess.remove_absolute(ModelOverride.STR_SETTINGS_PATH)
-	ModelOverride.reload()
+	ModelOverride.read_again()
 
 
 func _check(bolOk: bool, strWhat: String) -> void:
