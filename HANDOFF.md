@@ -4,6 +4,9 @@ State (17 Dec 2026): first version. Addon in `addons/model_override/`, demo in `
 headless checks in `tools/` (check_scripts: all load; test_model_override: 35 pass on
 Godot 4.8-stable).
 
+31 Dec 2026: the Characters tab (`characters/`, see README and CODEMAP). Tried in the real 4.8 editor with a .glb exported from Godot, not yet with one from
+Blender. Reimporting a model that is in use makes Godot print one `p_element->data != this` error; nothing was seen to go wrong from it.
+
 Pieces:
 - `model_override.gd` (ModelOverride, static): settings in user://model_override.cfg,
   map in <folder>/model_map.cfg, registry in res://model_placeholders.cfg, finding by name,
