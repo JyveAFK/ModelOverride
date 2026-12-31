@@ -17,6 +17,8 @@ Current state and ideas: [HANDOFF.md](HANDOFF.md).
 
 | File | Holds | Committed? |
 | --- | --- | --- |
+| `res://model_characters.cfg` | the characters the game expects, for the Characters tab | yes |
+| `<models folder>/scenes/<id>.tscn` | a character saved in the Characters tab | no |
 | `res://model_placeholders.cfg` | ids made from code, and their placeholder scenes | yes |
 | `<models folder>/model_map.cfg` | which of your models goes with which id, plus extras | no |
 | `user://model_override.cfg` | on/off and the other folder, this machine only | no |
@@ -36,7 +38,7 @@ The models folder is `res://user_models` (gitignored) unless another is set in t
   because a static class can't have one.
 
 **`addons/model_override/`: editor only**
-- `plugin.gd` (set in `plugin.cfg`): adds and removes the dock; makes `user_models/` and its
+- `plugin.gd` (set in `plugin.cfg`): adds and removes the dock and the Characters tab; makes `user_models/` and its
   `.gitignore` line when missing; adds the export step below.
 - `export_files.gd`: puts `model_placeholders.cfg` into every exported game.
 - `dock/model_override_dock.gd`: the Models dock. UI built in code; reads and writes through
@@ -44,12 +46,23 @@ The models folder is `res://user_models` (gitignored) unless another is set in t
 - `dock/slot_scanner.gd` (`ModelSlotScanner`): finds ModelSlots by reading `.tscn` text.
   Depends on the names `model_slot.gd` and `strModelId`.
 
+**`addons/model_override/characters/`: the Characters tab**
+- `character_model.gd` (`CharacterModel`): the root of a saved character. Builds it from its recipe the moment it is instantiated: materials, parts on bones,
+  gear, effects. Run time too; `wear()` for gear swaps.
+- `character_recipe.gd` (`CharacterRecipe`): the resource inside that scene with all that was set. Also makes the changed materials.
+- `character_bones.gd` (`CharacterBones`): which bone is which, by name; whether a part follows the skeleton; where a loose one belongs. Run time too.
+- `character_checks.gd` (`CharacterChecks`): the list of what is right and wrong, each with its fix. Changes nothing itself.
+- `character_list.gd` (`CharacterList`): reads `res://model_characters.cfg`, the characters a game expects.
+- `character_files.gd` (`CharacterFiles`): copies files in, opens and saves recipes.
+- `character_preview.gd` (`CharacterPreview`): the 3D view. `characters_tab.gd` (`CharactersTab`): the tab itself, made in code; `plugin.gd` puts it in the editor.
+
 **`demo/`**
 - `demo.tscn` + `demo.gd`: the main scene. An engine ModelSlot (`demo/engine`) and crates made
   from code (`demo/crate`, placeholder `placeholders/crate.tscn`). The tests use it too.
 
 **`tools/`: headless checks** (commands in the README)
 - `check_scripts.gd`: loads every script and shader to catch errors.
+- `test_characters.gd`: tests the Characters tab and its parts with a stick person made in code.
 - `test_model_override.gd`: tests ModelOverride, ModelSlot and the scanner, with the demo
   scene and a throwaway folder. Puts this machine's ModelOverride settings back afterwards.
 
@@ -64,6 +77,8 @@ game" in the README for the export filter to set. Nothing in `demo/` or `tools/`
 
 - **Wrong model, or a fallback you didn't expect:** `find_override_path`, `_get_template` and
   `describe` in `model_override.gd`.
+- **A new check or fix for characters:** `look_over` in `character_checks.gd`, then `fix_name` and `fix` in `characters_tab.gd`.
+- **Something new to set for characters:** a variable in `character_recipe.gd`, what it does in `CharacterModel.build`, and a row in `characters_tab.gd`.
 - **New extra per model:** `DIC_ENTRY_DEFAULTS` and `apply_extras` in `model_override.gd`, then
   a row in `_build`, `_fill_entry` and `_commit` in the dock.
 - **Swapping, markers or attached nodes in a scene:** `model_slot.gd`.

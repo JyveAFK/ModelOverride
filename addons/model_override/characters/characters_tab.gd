@@ -1,0 +1,742 @@
+@tool
+class_name CharactersTab
+extends HSplitContainer
+## The Characters tab, at the top of the editor beside 2D, 3D and Script. On the left everybody the game expects (CharacterList), in the middle the one
+## picked, on the right what is wrong with it and all that can be set. Works on a copy of the recipe: the game sees nothing of it until Save.
+
+const STR_MODELS: String = "*.glb,*.gltf,*.fbx,*.tscn,*.scn;Models"
+const STR_THINGS: String = "*.glb,*.gltf,*.tscn,*.scn,*.fbx;Models and scenes"
+const STR_PICTURES: String = "*.png,*.jpg,*.jpeg,*.webp,*.tga,*.dds,*.exr;Pictures"
+const STR_MATERIALS: String = "*.tres,*.res,*.material;Materials"
+const FLT_PERSON: float = 1.8
+const COL_GOOD: Color = Color(0.5, 0.9, 0.55)
+const COL_NOTE: Color = Color(0.7, 0.8, 1.0)
+const COL_PROBLEM: Color = Color(1.0, 0.7, 0.3)
+const INT_LABEL_WIDE: int = 130
+## How long Godot gets to import a file.
+const INT_IMPORT_MS: int = 120000
+
+var treWho: Tree
+var nodPreview: CharacterPreview
+var vbxForm: VBoxContainer
+var lblTitle: Label
+var lblSaid: Label
+var btnSave: Button
+var btnTest: Button
+var fdlPick: FileDialog
+var dicList: Dictionary[String, Dictionary] = {}
+var strPicked: String = ""
+## Id -> the recipe worked on; and those that changed since they were saved.
+var dicRecipes: Dictionary[String, CharacterRecipe] = {}
+var dicChanged: Dictionary[String, bool] = {}
+## Slots typed in here that nothing is in yet.
+var arrOwnSlots: Array[String] = []
+var _cbPicked: Callable
+var _dicFolded: Dictionary[String, bool] = {"Bones": true}
+var _bolBusy: bool = false
+var _bolStarted: bool = false
+var _bolFormAsked: bool = false
+
+
+func _init() -> void:
+	name = "Characters"
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	treWho = Tree.new()
+	treWho.columns = 2
+	treWho.hide_root = true
+	treWho.column_titles_visible = true
+	treWho.set_column_title(0, "The game expects")
+	treWho.set_column_title(1, "State")
+	treWho.set_column_expand(1, false)
+	treWho.set_column_custom_minimum_width(1, 110)
+	treWho.select_mode = Tree.SELECT_ROW
+	treWho.custom_minimum_size = Vector2(290, 0)
+	treWho.item_selected.connect(func() -> void: pick(str(treWho.get_selected().get_metadata(0))))
+	add_child(treWho)
+	var splRight: HSplitContainer = HSplitContainer.new()
+	splRight.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(splRight)
+	splRight.add_child(_make_middle())
+	splRight.add_child(_make_side())
+	fdlPick = FileDialog.new()
+	fdlPick.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fdlPick.access = FileDialog.ACCESS_FILESYSTEM
+	fdlPick.use_native_dialog = true
+	fdlPick.file_selected.connect(func(strPath: String) -> void: _cbPicked.call(strPath))
+	add_child(fdlPick)
+
+
+func _make_middle() -> Control:
+	var vbxOut: VBoxContainer = VBoxContainer.new()
+	vbxOut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbxOut.size_flags_stretch_ratio = 1.2
+	lblTitle = Label.new()
+	lblTitle.add_theme_font_size_override("font_size", 18)
+	vbxOut.add_child(lblTitle)
+	nodPreview = CharacterPreview.new()
+	vbxOut.add_child(nodPreview)
+	var hbxShow: HBoxContainer = HBoxContainer.new()
+	vbxOut.add_child(hbxShow)
+	var chkMoves: CheckBox = CheckBox.new()
+	chkMoves.text = "Move it"
+	chkMoves.tooltip_text = "Bends the body a little. What doesn't follow the skeleton stays behind."
+	chkMoves.toggled.connect(func(bolOn: bool) -> void: nodPreview.bolMoves = bolOn)
+	hbxShow.add_child(chkMoves)
+	var chkBones: CheckBox = CheckBox.new()
+	chkBones.text = "Show bones"
+	chkBones.toggled.connect(func(bolOn: bool) -> void: nodPreview.bolBones = bolOn)
+	hbxShow.add_child(chkBones)
+	nodPreview.tooltip_text = "Drag to turn it, the wheel goes nearer."
+	return vbxOut
+
+
+func _make_side() -> Control:
+	var vbxOut: VBoxContainer = VBoxContainer.new()
+	vbxOut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbxOut.custom_minimum_size = Vector2(430, 0)
+	var scrForm: ScrollContainer = ScrollContainer.new()
+	scrForm.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scrForm.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbxOut.add_child(scrForm)
+	vbxForm = VBoxContainer.new()
+	vbxForm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scrForm.add_child(vbxForm)
+	lblSaid = _text("", COL_NOTE)
+	vbxOut.add_child(lblSaid)
+	var hbxDone: HBoxContainer = HBoxContainer.new()
+	vbxOut.add_child(hbxDone)
+	btnSave = _button("Save", "Write the scene the game loads.", save_picked)
+	btnTest = _button("Save and test", "Save it, and open the game's own test scene with all the moves.", _test)
+	hbxDone.add_child(btnSave)
+	hbxDone.add_child(btnTest)
+	return vbxOut
+
+
+# ---------------------------------------------------------------- the list
+
+## Reads the list again, and looks everybody over. Called when the tab is opened.
+func refresh() -> void:
+	_bolStarted = true
+	dicList = CharacterList.read()
+	for strId: String in dicList:
+		if not dicChanged.has(strId):
+			dicRecipes.erase(strId)
+			var resOpened: CharacterRecipe = CharacterFiles.open(strId)
+			if resOpened != null:
+				dicRecipes[strId] = resOpened
+	if not dicList.has(strPicked):
+		strPicked = dicList.keys()[0] if not dicList.is_empty() else ""
+	_fill_list()
+	pick(strPicked)
+
+
+func _fill_list() -> void:
+	treWho.clear()
+	var tritRoot: TreeItem = treWho.create_item()
+	for strId: String in dicList:
+		var tritOne: TreeItem = treWho.create_item(tritRoot)
+		tritOne.set_metadata(0, strId)
+		tritOne.set_text(0, str(dicList[strId]["name"]) + (" *" if dicChanged.has(strId) else ""))
+		tritOne.set_tooltip_text(0, strId + ("\nChanged, not saved yet." if dicChanged.has(strId) else ""))
+		var arrState: Array = state_of(strId)
+		tritOne.set_text(1, arrState[0])
+		tritOne.set_custom_color(1, arrState[1])
+
+
+## How it is with one of them, in a word or two, and the colour for it.
+func state_of(strId: String) -> Array:
+	if not dicRecipes.has(strId):
+		var strOther: String = dicList[strId]["stands_in"]
+		return ["uses " + str(dicList[strOther]["name"]).to_lower(), Color(1, 1, 1, 0.6)] if dicRecipes.has(strOther) and dicList.has(strOther) else ["placeholder", Color(1, 1, 1, 0.6)]
+	var nodLook: CharacterModel = CharacterModel.new()
+	nodLook.resRecipe = dicRecipes[strId]
+	nodLook.build()
+	var intProblems: int = CharacterChecks.count_problems(CharacterChecks.look_over(nodLook, strId, dicList[strId]))
+	nodLook.free()
+	if intProblems > 0:
+		return ["1 problem" if intProblems == 1 else "%d problems" % intProblems, COL_PROBLEM]
+	return ["ready", COL_GOOD]
+
+
+func pick(strId: String) -> void:
+	var bolOther: bool = strId != strPicked or nodPreview.nodWho == null
+	strPicked = strId
+	if bolOther:
+		say("")
+	for tritOne: TreeItem in treWho.get_root().get_children() if treWho.get_root() != null else []:
+		if tritOne.get_metadata(0) == strId and not tritOne.is_selected(0):
+			tritOne.select(0)
+			return # Which comes back here.
+	nodPreview.show_recipe(recipe(), bolOther)
+	fill_form()
+
+
+## The one worked on, or null.
+func recipe() -> CharacterRecipe:
+	return dicRecipes.get(strPicked, null)
+
+
+## After every change: shows it, checks it again, and remembers that it isn't saved.
+func changed() -> void:
+	dicChanged[strPicked] = true
+	recipe().forget_made()
+	nodPreview.show_recipe(recipe(), false)
+	if not _bolFormAsked: # Not at once: the button that was pressed is part of the form.
+		_bolFormAsked = true
+		_after_change.call_deferred()
+
+
+func _after_change() -> void:
+	_bolFormAsked = false
+	_fill_list()
+	pick(strPicked)
+
+
+func say(strWhat: String, colWhat: Color = COL_NOTE) -> void:
+	lblSaid.text = strWhat
+	lblSaid.visible = strWhat != ""
+	lblSaid.modulate = colWhat
+
+
+# ---------------------------------------------------------------- the form
+
+func fill_form() -> void:
+	for nodOld: Node in vbxForm.get_children():
+		vbxForm.remove_child(nodOld)
+		nodOld.queue_free()
+	var resNow: CharacterRecipe = recipe()
+	btnSave.disabled = resNow == null
+	btnTest.disabled = strPicked == "" or str(dicList[strPicked]["test_scene"]) == ""
+	if strPicked == "":
+		lblTitle.text = "No characters"
+		vbxForm.add_child(_text("This game has no list of characters yet. Add res://model_characters.cfg: the ModelOverride README says how.", COL_NOTE))
+		return
+	lblTitle.text = "%s  (%s)" % [dicList[strPicked]["name"], strPicked]
+	if not ModelOverride.is_folder_in_project():
+		btnSave.disabled = true
+		vbxForm.add_child(_text("The Models dock is set to a folder outside the project. This tab needs the project's own user_models folder.", COL_PROBLEM))
+		return
+	var vbxFile: VBoxContainer = _section("Model")
+	if resNow == null:
+		vbxFile.add_child(_text("None yet. " + str(dicList[strPicked]["without"]), COL_NOTE))
+	else:
+		vbxFile.add_child(_text(resNow.scnSource.resource_path.get_file(), Color.WHITE))
+	vbxFile.add_child(_button("Choose a file…", "A .glb from anywhere, whatever its name. It is copied into user_models, which stays off GitHub. All that is set here is kept.",
+			func() -> void: ask_file(STR_MODELS, use_file)))
+	if resNow == null or nodPreview.nodWho == null or nodPreview.nodWho.nodModel == null:
+		return
+	_fill_checks()
+	_fill_looks()
+	_fill_parts()
+	_fill_added()
+	_fill_size()
+	_fill_bones()
+
+
+func _fill_checks() -> void:
+	var vbxChecks: VBoxContainer = _section("Checks")
+	for objOne: CharacterChecks.Finding in CharacterChecks.look_over(nodPreview.nodWho, strPicked, dicList[strPicked]):
+		var hbxRow: HBoxContainer = HBoxContainer.new()
+		vbxChecks.add_child(hbxRow)
+		var strMark: String = ["✓ ", "• ", "✗ "][objOne.enmLevel]
+		var lblOne: Label = _text(strMark + objOne.strText, [COL_GOOD, COL_NOTE, COL_PROBLEM][objOne.enmLevel])
+		lblOne.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hbxRow.add_child(lblOne)
+		var strFix: String = fix_name(objOne)
+		if strFix != "":
+			var btnFix: Button = _button(strFix, "", func() -> void: fix(objOne))
+			btnFix.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			hbxRow.add_child(btnFix)
+
+
+## What the button beside a finding says; "" for no button.
+func fix_name(objOne: CharacterChecks.Finding) -> String:
+	match objOne.enmFix:
+		CharacterChecks.Fix.HANG:
+			var strHook: String = _guess_hook(objOne.strAbout)
+			return "Hang on " + strHook if strHook != "" else ""
+		CharacterChecks.Fix.HIDE:
+			return "Hide"
+		CharacterChecks.Fix.LOOK:
+			return "Texture…"
+		CharacterChecks.Fix.SIZE:
+			return "Make it %.1f m" % FLT_PERSON
+		CharacterChecks.Fix.CLEAR_MAP:
+			return "Take that off"
+		CharacterChecks.Fix.NEWER:
+			return "Take the new one"
+		CharacterChecks.Fix.BONES:
+			return "Pick them"
+	return ""
+
+
+func fix(objOne: CharacterChecks.Finding) -> void:
+	match objOne.enmFix:
+		CharacterChecks.Fix.HANG:
+			recipe().dicHangs[objOne.strAbout] = _guess_hook(objOne.strAbout)
+			changed()
+		CharacterChecks.Fix.HIDE:
+			recipe().arrHidden.append(objOne.strAbout)
+			changed()
+		CharacterChecks.Fix.LOOK:
+			ask_picture(objOne.strAbout, "albedo")
+		CharacterChecks.Fix.SIZE:
+			recipe().fltScale *= FLT_PERSON / CharacterChecks.tall(nodPreview.nodWho)
+			changed()
+		CharacterChecks.Fix.CLEAR_MAP:
+			var dicEntry: Dictionary = ModelOverride.get_entry(strPicked)
+			for strKey: String in ["material", "particles", "scale", "offset", "rotation"]:
+				dicEntry[strKey] = ModelOverride.DIC_ENTRY_DEFAULTS[strKey]
+			ModelOverride.set_entry(strPicked, dicEntry)
+			changed()
+		CharacterChecks.Fix.NEWER:
+			use_file(recipe().strOrigin)
+		CharacterChecks.Fix.BONES:
+			_dicFolded["Bones"] = false
+			fill_form.call_deferred()
+
+
+func _guess_hook(strPart: String) -> String:
+	var nodWho: CharacterModel = nodPreview.nodWho
+	return CharacterBones.guess_hook(nodWho.dicParts[strPart], nodWho, nodWho.nodSkeleton, recipe().dicBones) if nodWho.nodSkeleton != null else ""
+
+
+func _fill_looks() -> void:
+	var vbxLooks: VBoxContainer = _section("Materials")
+	var dicLooks: Dictionary[String, Material] = CharacterChecks.looks(nodPreview.nodWho)
+	for strLook: String in dicLooks:
+		var matNow: BaseMaterial3D = dicLooks[strLook] as BaseMaterial3D
+		var hbxRow: HBoxContainer = _row(vbxLooks, strLook)
+		var texNow: Texture2D = matNow.albedo_texture if matNow != null else null
+		var btnPicture: Button = _button("Texture…", "The picture with its colours.", ask_picture.bind(strLook, "albedo"))
+		if texNow != null:
+			btnPicture.icon = texNow
+			btnPicture.expand_icon = true
+			btnPicture.text = "Change…"
+		btnPicture.custom_minimum_size = Vector2(100, 28)
+		hbxRow.add_child(btnPicture)
+		var cpbTint: ColorPickerButton = ColorPickerButton.new()
+		cpbTint.color = matNow.albedo_color if matNow != null else Color.WHITE
+		cpbTint.custom_minimum_size = Vector2(40, 0)
+		cpbTint.tooltip_text = "Its colour. With a texture, that is multiplied by it: white leaves it as it is."
+		cpbTint.popup_closed.connect(func() -> void: set_look(strLook, "tint", cpbTint.color))
+		hbxRow.add_child(cpbTint)
+		hbxRow.add_child(_look_menu(strLook, texNow, dicLooks))
+
+
+func _look_menu(strLook: String, texNow: Texture2D, dicLooks: Dictionary[String, Material]) -> MenuButton:
+	var mbtMore: MenuButton = MenuButton.new()
+	mbtMore.text = "More"
+	mbtMore.flat = false
+	var popMore: PopupMenu = mbtMore.get_popup()
+	for strItem: String in ["Bumps (normal map)…", "Shade, roughness and metal (ORM map)…", "Glow…", "Another material in its place…", "This texture on all of them", "As it came"]:
+		popMore.add_item(strItem)
+	popMore.set_item_disabled(4, texNow == null)
+	popMore.set_item_disabled(5, not recipe().dicLooks.has(strLook))
+	popMore.id_pressed.connect(_on_look_menu.bind(strLook, texNow, dicLooks.keys()))
+	return mbtMore
+
+
+func _on_look_menu(intItem: int, strLook: String, texNow: Texture2D, arrLooks: Array) -> void:
+	match intItem:
+		0, 1, 2:
+			ask_picture(strLook, ["normal", "orm", "emission"][intItem])
+		3:
+			ask_file(STR_MATERIALS, func(strPath: String) -> void: await _use_resource(strPath, strLook, "material"))
+		4:
+			for strOne: String in arrLooks:
+				recipe().dicLooks.get_or_add(strOne, {}).merge({"albedo": texNow, "tint": Color.WHITE}, true)
+			changed()
+		5:
+			recipe().dicLooks.erase(strLook)
+			changed()
+
+
+func set_look(strLook: String, strKey: String, varValue: Variant) -> void:
+	var dicLook: Dictionary = recipe().dicLooks.get_or_add(strLook, {})
+	dicLook[strKey] = varValue
+	if strKey == "albedo" and not dicLook.has("tint"):
+		dicLook["tint"] = Color.WHITE # The colour it came with was there instead of a texture, and would darken this one.
+	changed()
+
+
+func _fill_parts() -> void:
+	var vbxParts: VBoxContainer = _section("Parts and gear")
+	var resNow: CharacterRecipe = recipe()
+	var nodWho: CharacterModel = nodPreview.nodWho
+	for strPart: String in nodWho.dicParts:
+		var hbxRow: HBoxContainer = HBoxContainer.new()
+		vbxParts.add_child(hbxRow)
+		var chkShown: CheckBox = CheckBox.new()
+		chkShown.text = strPart.get_file()
+		chkShown.tooltip_text = strPart + "\nOff: never shown."
+		chkShown.clip_text = true
+		chkShown.button_pressed = not strPart in resNow.arrHidden
+		chkShown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chkShown.toggled.connect(func(bolOn: bool) -> void:
+			if bolOn:
+				resNow.arrHidden.erase(strPart)
+			else:
+				resNow.arrHidden.append(strPart)
+			changed())
+		hbxRow.add_child(chkShown)
+		if nodWho.nodSkeleton != null:
+			hbxRow.add_child(_bone_choice(resNow.dicHangs.get(strPart, ""), "as it came", "Hang it on a bone, for what doesn't follow the skeleton by itself.",
+					func(strBone: String) -> void:
+						if strBone == "":
+							resNow.dicHangs.erase(strPart)
+						else:
+							resNow.dicHangs[strPart] = strBone
+						changed()))
+		hbxRow.add_child(_slot_choice(resNow.dicSlots.get(strPart, ""), func(strSlot: String) -> void:
+			if strSlot == "":
+				resNow.dicSlots.erase(strPart)
+			else:
+				resNow.dicSlots[strPart] = strSlot
+			changed()))
+	for strSlot: String in nodWho.get_slots():
+		var optWorn: OptionButton = OptionButton.new()
+		var arrChoices: Array[String] = nodWho.get_choices(strSlot)
+		arrChoices.append("")
+		for strOne: String in arrChoices:
+			optWorn.add_item(strOne.get_file() if strOne != "" else "nothing")
+		optWorn.selected = arrChoices.find(nodWho.dicWearing.get(strSlot, ""))
+		optWorn.item_selected.connect(func(intItem: int) -> void:
+			resNow.dicWorn[strSlot] = arrChoices[intItem]
+			changed())
+		_row(vbxParts, "Wears: " + strSlot).add_child(optWorn)
+	var lneSlot: LineEdit = LineEdit.new()
+	lneSlot.placeholder_text = "e.g. helmet, then Enter"
+	lneSlot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lneSlot.text_submitted.connect(func(strText: String) -> void:
+		if strText.strip_edges() != "" and not strText.strip_edges() in arrOwnSlots:
+			arrOwnSlots.append(strText.strip_edges())
+			fill_form.call_deferred())
+	_row(vbxParts, "New gear slot").add_child(lneSlot)
+
+
+## A bone to choose. varChosen is called with the skeleton's own name for it, or "".
+func _bone_choice(strNow: String, strNone: String, strTip: String, cbChosen: Callable) -> OptionButton:
+	var optOut: OptionButton = OptionButton.new()
+	optOut.tooltip_text = strTip
+	optOut.custom_minimum_size = Vector2(125, 0)
+	optOut.fit_to_longest_item = false
+	optOut.clip_text = true
+	var arrBones: Array[String] = [""]
+	optOut.add_item(strNone)
+	for strBone: String in ["Head", "Neck", "UpperChest", "Chest", "Spine", "Hips", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder", "RightUpperArm",
+			"RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]:
+		if recipe().dicBones.has(strBone):
+			arrBones.append(recipe().dicBones[strBone])
+			optOut.add_item(CharacterBones.in_words(strBone))
+	if not strNow in arrBones:
+		arrBones.append(strNow)
+		optOut.add_item(strNow)
+	optOut.selected = arrBones.find(strNow)
+	optOut.item_selected.connect(func(intItem: int) -> void: cbChosen.call(arrBones[intItem]))
+	return optOut
+
+
+func _slot_choice(strNow: String, cbChosen: Callable) -> OptionButton:
+	var optOut: OptionButton = OptionButton.new()
+	optOut.tooltip_text = "Its gear slot. Of all that share one, one is worn at a time."
+	optOut.custom_minimum_size = Vector2(110, 0)
+	optOut.fit_to_longest_item = false
+	optOut.clip_text = true
+	var arrSlots: Array[String] = [""]
+	for strSlot: String in Array(dicList[strPicked]["gear"]) + arrOwnSlots + nodPreview.nodWho.get_slots() + [strNow]:
+		if not strSlot in arrSlots:
+			arrSlots.append(strSlot)
+	for strSlot: String in arrSlots:
+		optOut.add_item(strSlot if strSlot != "" else "always on")
+	optOut.selected = arrSlots.find(strNow)
+	optOut.item_selected.connect(func(intItem: int) -> void: cbChosen.call(arrSlots[intItem]))
+	return optOut
+
+
+func _fill_added() -> void:
+	var vbxAdded: VBoxContainer = _section("Added gear and effects")
+	for dicThing: Dictionary in recipe().arrAdded:
+		vbxAdded.add_child(HSeparator.new())
+		var hbxName: HBoxContainer = _row(vbxAdded, str(dicThing["name"]))
+		hbxName.add_child(_bone_choice(dicThing.get("bone", ""), "at the feet", "The bone it hangs on. Clothes made for the same skeleton bend with it instead.", _set_thing.bind(dicThing, "bone")))
+		hbxName.add_child(_slot_choice(dicThing.get("slot", ""), _set_thing.bind(dicThing, "slot")))
+		hbxName.add_child(_button("Remove", "Take it off. Its file stays.", func() -> void:
+			recipe().arrAdded.erase(dicThing)
+			changed()))
+		_three(_row(vbxAdded, "From the bone, m"), dicThing.get("at", Vector3.ZERO), 0.01, _set_thing.bind(dicThing, "at"))
+		_three(_row(vbxAdded, "Turned, degrees"), dicThing.get("turn", Vector3.ZERO), 1.0, _set_thing.bind(dicThing, "turn"))
+		_row(vbxAdded, "Size").add_child(_number(dicThing.get("size", 1.0), 0.001, 1000.0, 0.01, _set_thing.bind(dicThing, "size")))
+	vbxAdded.add_child(_button("Add…", "A model or a scene: a backpack, a helmet, or particles saved as a scene.", func() -> void: ask_file(STR_THINGS, add_thing)))
+
+
+func _set_thing(varValue: Variant, dicThing: Dictionary, strKey: String) -> void:
+	dicThing[strKey] = varValue
+	changed()
+
+
+func _fill_size() -> void:
+	var vbxSize: VBoxContainer = _section("Size and stance")
+	var resNow: CharacterRecipe = recipe()
+	_row(vbxSize, "Size, times").add_child(_number(resNow.fltScale, 0.0001, 10000.0, 0.0001, func(fltNew: float) -> void:
+		resNow.fltScale = fltNew
+		changed()))
+	_row(vbxSize, "Turned, degrees").add_child(_number(resNow.fltTurn, -360.0, 360.0, 1.0, func(fltNew: float) -> void:
+		resNow.fltTurn = fltNew
+		changed()))
+	if bool(dicList[strPicked]["arms_out"]):
+		var sldArms: HSlider = HSlider.new()
+		sldArms.max_value = 1.0
+		sldArms.step = 0.05
+		sldArms.value = resNow.fltArmsOut
+		sldArms.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sldArms.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sldArms.tooltip_text = "Keeps the elbows further from the body, for a bulky vest. See it with Save and test."
+		sldArms.value_changed.connect(func(fltNew: float) -> void:
+			resNow.fltArmsOut = fltNew
+			dicChanged[strPicked] = true
+			_fill_list.call_deferred())
+		_row(vbxSize, "Arms out").add_child(sldArms)
+
+
+func _fill_bones() -> void:
+	var nodWho: CharacterModel = nodPreview.nodWho
+	if nodWho.nodSkeleton == null:
+		return
+	var vbxBones: VBoxContainer = _section("Bones")
+	var arrAll: Array[String] = [""]
+	for intI: int in range(nodWho.nodSkeleton.get_bone_count()):
+		arrAll.append(nodWho.nodSkeleton.get_bone_name(intI))
+	for strBone: String in CharacterBones.ARR_NEEDED + CharacterBones.ARR_MORE:
+		var optBone: OptionButton = OptionButton.new()
+		optBone.clip_text = true
+		optBone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for strOne: String in arrAll:
+			optBone.add_item(strOne if strOne != "" else ("not found" if strBone in CharacterBones.ARR_NEEDED else "none"))
+		optBone.selected = maxi(arrAll.find(recipe().dicBones.get(strBone, "")), 0)
+		optBone.item_selected.connect(func(intItem: int) -> void:
+			if intItem == 0:
+				recipe().dicBones.erase(strBone)
+			else:
+				recipe().dicBones[strBone] = arrAll[intItem]
+			changed())
+		_row(vbxBones, CharacterBones.in_words(strBone).capitalize()).add_child(optBone)
+
+
+# ---------------------------------------------------------------- pieces of the form
+
+func _section(strTitle: String) -> VBoxContainer:
+	var fldOut: FoldableContainer = FoldableContainer.new()
+	fldOut.title = strTitle
+	fldOut.folded = _dicFolded.get(strTitle, false)
+	fldOut.folding_changed.connect(func(bolFolded: bool) -> void: _dicFolded[strTitle] = bolFolded)
+	vbxForm.add_child(fldOut)
+	var vbxIn: VBoxContainer = VBoxContainer.new()
+	fldOut.add_child(vbxIn)
+	return vbxIn
+
+
+func _row(vbxIn: VBoxContainer, strLabel: String) -> HBoxContainer:
+	var hbxOut: HBoxContainer = HBoxContainer.new()
+	vbxIn.add_child(hbxOut)
+	var lblRow: Label = Label.new()
+	lblRow.text = strLabel
+	lblRow.tooltip_text = strLabel
+	lblRow.mouse_filter = Control.MOUSE_FILTER_PASS
+	lblRow.clip_text = true
+	lblRow.custom_minimum_size = Vector2(INT_LABEL_WIDE, 0)
+	lblRow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbxOut.add_child(lblRow)
+	return hbxOut
+
+
+func _text(strText: String, colText: Color) -> Label:
+	var lblOut: Label = Label.new()
+	lblOut.text = strText
+	lblOut.modulate = colText
+	lblOut.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lblOut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return lblOut
+
+
+func _button(strText: String, strTip: String, cbPressed: Callable) -> Button:
+	var btnOut: Button = Button.new()
+	btnOut.text = strText
+	btnOut.tooltip_text = strTip
+	btnOut.pressed.connect(cbPressed)
+	return btnOut
+
+
+func _number(fltNow: float, fltLeast: float, fltMost: float, fltStep: float, cbSet: Callable) -> SpinBox:
+	var spnOut: SpinBox = SpinBox.new()
+	spnOut.min_value = fltLeast
+	spnOut.max_value = fltMost
+	spnOut.step = fltStep
+	spnOut.value = fltNow
+	spnOut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spnOut.value_changed.connect(cbSet)
+	return spnOut
+
+
+func _three(hbxIn: HBoxContainer, vc3Now: Vector3, fltStep: float, cbSet: Callable) -> void:
+	for intAxis: int in range(3):
+		hbxIn.add_child(_number(vc3Now[intAxis], -1000.0, 1000.0, fltStep, func(fltNew: float) -> void:
+			var vc3New: Vector3 = vc3Now
+			vc3New[intAxis] = fltNew
+			cbSet.call(vc3New)))
+
+
+# ---------------------------------------------------------------- files
+
+func ask_file(strFilter: String, cbNew: Callable) -> void:
+	_cbPicked = cbNew
+	fdlPick.filters = PackedStringArray([strFilter])
+	fdlPick.popup_centered_ratio(0.6)
+
+
+func ask_picture(strLook: String, strKey: String) -> void:
+	ask_file(STR_PICTURES, func(strPath: String) -> void: await _use_resource(strPath, strLook, strKey))
+
+
+## A model file for the one picked, from anywhere and whatever it is called.
+func use_file(strPath: String) -> void:
+	var strId: String = strPicked
+	var resLoaded: Resource = await _bring(strPath)
+	if resLoaded == null:
+		return
+	var scnNew: PackedScene = resLoaded as PackedScene
+	if scnNew == null:
+		say("%s isn't a model." % strPath.get_file(), COL_PROBLEM)
+		return
+	if scnNew.resource_path == CharacterFiles.scene_path(strId):
+		say("That is the finished scene itself. Choose the model it is made from.", COL_PROBLEM)
+		return
+	var strOrigin: String = strPath if ProjectSettings.globalize_path(scnNew.resource_path) != ProjectSettings.globalize_path(strPath) else ""
+	if dicRecipes.has(strId):
+		dicRecipes[strId].strOrigin = strOrigin
+		CharacterFiles.set_source(dicRecipes[strId], scnNew)
+	else:
+		dicRecipes[strId] = CharacterFiles.start(scnNew, strOrigin)
+	dicChanged[strId] = true
+	if strId == strPicked:
+		nodPreview.show_recipe(recipe(), true)
+	_after_change()
+	say("%s is in. Look at the checks, then save it." % strPath.get_file())
+
+
+func add_thing(strPath: String) -> void:
+	var strId: String = strPicked
+	var resLoaded: Resource = await _bring(strPath)
+	if not resLoaded is PackedScene or strId != strPicked:
+		return
+	var strName: String = strPath.get_file().get_basename()
+	var intSame: int = 1
+	while recipe().arrAdded.any(func(dicOne: Dictionary) -> bool: return dicOne["name"] == strName):
+		intSame += 1
+		strName = "%s %d" % [strPath.get_file().get_basename(), intSame]
+	recipe().arrAdded.append({"name": strName, "scene": resLoaded, "slot": "", "bone": recipe().dicBones.get("Chest", recipe().dicBones.get("Spine", "")),
+			"at": Vector3.ZERO, "turn": Vector3.ZERO, "size": 1.0})
+	changed()
+
+
+func _use_resource(strPath: String, strLook: String, strKey: String) -> void:
+	var strId: String = strPicked
+	var resLoaded: Resource = await _bring(strPath)
+	if resLoaded == null or strId != strPicked:
+		return
+	if resLoaded is Material if strKey == "material" else resLoaded is Texture2D:
+		set_look(strLook, strKey, resLoaded)
+	else:
+		say("%s isn't a %s." % [strPath.get_file(), "material" if strKey == "material" else "picture"], COL_PROBLEM)
+
+
+## Copies a file into the models folder, has Godot import it, and loads it. Null, having said why, if that fails.
+func _bring(strPath: String) -> Resource:
+	if _bolBusy:
+		return null
+	_bolBusy = true
+	say("Reading %s…" % strPath.get_file())
+	nodPreview.show_recipe(null, false) # Nobody uses the old one while Godot reads the new one.
+	var strHere: String = CharacterFiles.bring_in(strPath, strPicked)
+	var resOut: Resource = null
+	if strHere != "":
+		await _import(strHere)
+		if ResourceLoader.exists(strHere):
+			resOut = ResourceLoader.load(strHere, "", ResourceLoader.CACHE_MODE_REPLACE)
+	_bolBusy = false
+	nodPreview.show_recipe(recipe(), false)
+	say("" if resOut != null else "%s can't be read. The Output panel may say why." % strPath.get_file(), COL_PROBLEM)
+	return resOut
+
+
+func _import(strHere: String) -> void:
+	if not Engine.is_editor_hint():
+		return
+	var efsAll: EditorFileSystem = EditorInterface.get_resource_filesystem()
+	var intUntil: int = Time.get_ticks_msec() + INT_IMPORT_MS
+	var bolKnown: bool = efsAll.get_file_type(strHere) != "" and FileAccess.file_exists(strHere + ".import")
+	while efsAll.is_scanning() and Time.get_ticks_msec() < intUntil:
+		await get_tree().process_frame
+	if bolKnown:
+		efsAll.reimport_files(PackedStringArray([strHere]))
+		return
+	var arrDone: Array[bool] = []
+	var cbDone: Callable = func(_pckFiles: PackedStringArray) -> void: arrDone.append(true)
+	efsAll.resources_reimported.connect(cbDone, CONNECT_ONE_SHOT)
+	efsAll.scan()
+	await get_tree().process_frame
+	while Time.get_ticks_msec() < intUntil:
+		# The file is there before Godot is done with it, so it has to have said so as well.
+		if not efsAll.is_scanning() and (not arrDone.is_empty() or not FileAccess.file_exists(strHere + ".import")) and (ResourceLoader.exists(strHere) or _import_failed(strHere)):
+			break
+		await get_tree().create_timer(0.05).timeout
+	if efsAll.resources_reimported.is_connected(cbDone):
+		efsAll.resources_reimported.disconnect(cbDone)
+	await get_tree().create_timer(0.1).timeout
+
+
+## Godot writes that down beside the file.
+static func _import_failed(strHere: String) -> bool:
+	return FileAccess.file_exists(strHere + ".import") and FileAccess.get_file_as_string(strHere + ".import").contains("valid=false")
+
+
+# ---------------------------------------------------------------- done
+
+## Writes the scene of the one picked. Whether that went well.
+func save_picked() -> bool:
+	if not _save(strPicked):
+		return false
+	_fill_list()
+	pick(strPicked)
+	say("Saved as %s. The game uses it from now on." % CharacterFiles.scene_path(strPicked), COL_GOOD)
+	return true
+
+
+func _save(strId: String) -> bool:
+	var strWrong: String = CharacterFiles.save(strId, dicRecipes[strId])
+	if strWrong != "":
+		say(strWrong, COL_PROBLEM)
+		return false
+	dicChanged.erase(strId)
+	if Engine.is_editor_hint():
+		EditorInterface.get_resource_filesystem().update_file(CharacterFiles.scene_path(strId))
+	return true
+
+
+## Everything not saved yet, when Godot is closed.
+func save_all() -> void:
+	for strId: String in dicChanged.keys():
+		_save(strId)
+
+
+func _test() -> void:
+	if recipe() == null or save_picked():
+		EditorInterface.play_custom_scene(str(dicList[strPicked]["test_scene"]))
+
+
+func _notification(intWhat: int) -> void:
+	if intWhat == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree() and not _bolStarted:
+		refresh()
+	elif intWhat == NOTIFICATION_APPLICATION_FOCUS_IN and _bolStarted and is_visible_in_tree() and not _bolBusy:
+		_after_change.call_deferred() # Back from Blender: perhaps there is a newer export.

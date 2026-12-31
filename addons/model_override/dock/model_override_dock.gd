@@ -295,6 +295,10 @@ func _fill_tree() -> void:
 		if not _dicUses.has(strId):
 			_dicUses[strId] = [] as Array[String]
 		(_dicUses[strId] as Array[String]).append("registered: " + str(dicRegistered[strId]))
+	var dicCharacters: Dictionary[String, Dictionary] = CharacterList.read()
+	for strId: String in dicCharacters:
+		if not _dicUses.has(strId):
+			_dicUses[strId] = ["character: %s (see the Characters tab)" % dicCharacters[strId]["name"]] as Array[String]
 	var arrIds: Array[String] = []
 	for strId: String in _dicUses:
 		arrIds.append(strId)

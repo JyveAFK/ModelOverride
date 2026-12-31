@@ -65,6 +65,45 @@ Other calls: `ModelOverride.has_override(id)`, `instantiate_override(id)` (yours
 `describe(id)`, and on a slot `get_marker("Smoke")` (your model's marker first, then the
 placeholder's) and the `model_ready(nodModel, bolOverride)` signal.
 
+## The Characters tab
+
+![The Characters tab](docs/characters.png)
+
+For people and other characters there is a tab of its own at the top of the editor, beside 2D, 3D and Script. It lists every character the game expects and
+gets your model ready before you start the game:
+
+1. **Choose a file**: a `.glb` from anywhere, whatever it is called. It is copied into `user_models/`. When you export a newer one to the same place, the tab
+   notices, and one button takes it; everything you set stays, as long as parts, materials and bones keep their names.
+2. **Checks**: bones that are missing (by name), parts that don't follow the skeleton, materials with no texture, a wrong size, a weapon that is part of the
+   model. Most have a button that fixes them.
+3. **Materials**: a texture, a colour, normal, ORM and glow maps, or a whole other material for each. Any picture can be picked; it is copied in too.
+4. **Parts and gear**: hide a part, hang it on a bone, or make it a choice for a gear slot. **Added gear and effects** come from other files: a backpack, a
+   helmet, clothes made for the same skeleton, or particles saved as a scene.
+5. **Move it** and **Show bones** under the picture show what moves along and what doesn't.
+6. **Save** writes `user_models/scenes/<id>.tscn`, which the game loads from then on. **Save and test** also opens the game's own test scene.
+
+The saved scene points at your model instead of holding a copy, so it can be opened again in the tab, or looked at in Godot like any scene.
+
+### For a game
+
+List the characters in `res://model_characters.cfg` and commit it (it names no models):
+
+```ini
+[people/team]
+name="Team mates"
+without="A mannequin is shown."
+gear=PackedStringArray("backpack", "head")
+weapon=true
+test_scene="res://test/people.tscn"
+```
+
+All keys are explained at the top of `characters/character_list.gd`. The game asks for the model as always, `ModelOverride.instantiate_override("people/team")`, and
+gets a `CharacterModel`, complete the moment it is instantiated. If it wants to:
+
+- **Gear swaps**: `get_slots()`, `get_choices(slot)` and `wear(slot, choice)` on it. `""` takes the piece off.
+- **Moving the bones itself**: the `Skeleton3D` has the meta `humanoid_bones`, a dictionary from Godot's humanoid names to its own (`LeftUpperArm` to
+  `mixamorig_LeftArm`), with the ones picked by hand in it. The root has the meta `arms_out`, 0 to 1, from the slider (shown when the list says `arms_out=true`).
+
 ## Your models folder
 
 ```
@@ -74,6 +113,7 @@ user_models/              (gitignored)
     train/engine.glb      found by name for the id train/engine, no map entry needed
   meshes/                 .res .tres .obj meshes (also found by name: meshes/<id>.res)
   materials/              materials your models use
+  characters/             what the Characters tab copied in: model files, textures
 ```
 
 Either name a file after its id and it's picked up automatically, or pick any file for an
@@ -138,6 +178,9 @@ whole repo won't work: it has its own `project.godot`, and Godot skips folders w
   crates made from code. Drop a model at `user_models/scenes/demo/engine.glb` and run.
 - `tools/check_scripts.gd`: loads every script to catch errors.
   `godot --headless --path . -s tools/check_scripts.gd`
+- `tools/test_characters.gd`: 46 checks of the Characters tab with a stick person made there: bone names of five kinds of rigs, what the
+  checks notice, the buttons, the saved scene, gear, a new export.
+  `godot --headless --path . -s tools/test_characters.gd`
 - `tools/test_model_override.gd`: 33 checks of finding by name, the map, extras,
   fallbacks, run-time glTF, ModelSlot swaps and markers, and the dock's scanner. Your own
   settings are put back afterwards.
