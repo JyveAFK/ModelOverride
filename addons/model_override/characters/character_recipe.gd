@@ -32,6 +32,13 @@ extends Resource
 ## 0 to 1: how far out the elbows are kept, for a bulky vest. Only for games that ask for it.
 @export_range(0.0, 1.0, 0.01) var fltArmsOut: float = 0.0
 
+## Blend shape -> the least (x) and the most (y) of it that anybody gets. Those not in here stay at 0.
+@export var dicShapes: Dictionary[String, Vector2] = {}
+## Class ("Heavy") -> the same for its people only. What isn't in there is as for everybody.
+@export var dicClasses: Dictionary[String, Dictionary] = {}
+## Somebody the game knows by name -> {"class": "Heavy", "body": a number, another one for another body within the same limits}.
+@export var dicMembers: Dictionary[String, Dictionary] = {}
+
 ## Material's name -> the one made for it, shared by everybody of this kind.
 var dicMade: Dictionary[String, Material] = {}
 
@@ -52,6 +59,37 @@ func look_for(strLook: String, matOwn: Material) -> Material:
 		matOut = matNew
 	dicMade[strLook] = matOut
 	return matOut
+
+
+## The least and the most of a shape for a class, or for everybody with "".
+func limits(strShape: String, strClass: String = "") -> Vector2:
+	var dicOwn: Dictionary = dicClasses.get(strClass, {})
+	return dicOwn.get(strShape, dicShapes.get(strShape, Vector2.ZERO))
+
+
+## A body for somebody of a class: every shape that has limits, and how much of it. The same number always gives the same body, and a change of one shape's
+## limits leaves the others alone.
+func body(strClass: String, intSeed: int) -> Dictionary[String, float]:
+	var dicOut: Dictionary[String, float] = {}
+	var arrShapes: Array = dicShapes.keys()
+	for strShape: String in dicClasses.get(strClass, {}):
+		if not strShape in arrShapes:
+			arrShapes.append(strShape)
+	var rngOne: RandomNumberGenerator = RandomNumberGenerator.new()
+	for strShape: String in arrShapes:
+		var vc2Limits: Vector2 = limits(strShape, strClass)
+		rngOne.seed = hash([intSeed, strShape])
+		dicOut[strShape] = lerpf(vc2Limits.x, vc2Limits.y, rngOne.randf())
+	return dicOut
+
+
+func class_of(strMember: String) -> String:
+	return str((dicMembers.get(strMember, {}) as Dictionary).get("class", ""))
+
+
+## The number for body() that somebody with a name always has.
+func seed_of(strMember: String) -> int:
+	return hash([strMember, int((dicMembers.get(strMember, {}) as Dictionary).get("body", 0))])
 
 
 static func _change(matNew: BaseMaterial3D, dicLook: Dictionary) -> void:

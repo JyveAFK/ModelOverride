@@ -74,13 +74,17 @@ gets your model ready before you start the game:
 
 1. **Choose a file**: a `.glb` from anywhere, whatever it is called. It is copied into `user_models/`. When you export a newer one to the same place, the tab
    notices, and one button takes it; everything you set stays, as long as parts, materials and bones keep their names.
-2. **Checks**: bones that are missing (by name), parts that don't follow the skeleton, materials with no texture, a wrong size, a weapon that is part of the
+2. **Checks**: bones that are missing (by name), parts that don't follow the skeleton, a wrong size, a weapon that is part of the
    model. Most have a button that fixes them.
 3. **Materials**: a texture, a colour, normal, ORM and glow maps, or a whole other material for each. Any picture can be picked; it is copied in too.
-4. **Parts and gear**: hide a part, hang it on a bone, or make it a choice for a gear slot. **Added gear and effects** come from other files: a backpack, a
+4. **Body shapes**: the model's blend shapes (shape keys), each with a least and a most. Everybody gets a body of their own between the two, the same on every
+   part that has the shape. Classes ("Heavy", "Scout", your own) can have limits of their own, and people the game knows by name get a class and keep their body.
+   **Show somebody else** tries another one. The values set in Blender don't come along: Godot starts every shape at 0. Blender leaves shapes out of a `.glb`
+   altogether when "Apply Modifiers" is on.
+5. **Parts and gear**: hide a part, hang it on a bone, or make it a choice for a gear slot. **Added gear and effects** come from other files: a backpack, a
    helmet, clothes made for the same skeleton, or particles saved as a scene.
-5. **Move it** and **Show bones** under the picture show what moves along and what doesn't.
-6. **Save** writes `user_models/scenes/<id>.tscn`, which the game loads from then on. **Save and test** also opens the game's own test scene.
+6. **Move it** and **Show bones** under the picture show what moves along and what doesn't.
+7. **Save** writes `user_models/scenes/<id>.tscn`, which the game loads from then on. **Save and test** also opens the game's own test scene.
 
 The saved scene points at your model instead of holding a copy, so it can be opened again in the tab, or looked at in Godot like any scene.
 
@@ -101,6 +105,8 @@ All keys are explained at the top of `characters/character_list.gd`. The game as
 gets a `CharacterModel`, complete the moment it is instantiated. If it wants to:
 
 - **Gear swaps**: `get_slots()`, `get_choices(slot)` and `wear(slot, choice)` on it. `""` takes the piece off.
+- **Bodies**: everybody gets a random one the moment they are instantiated. `be("Ann")` gives somebody listed in `members` their own, the same every time;
+  `be_random("Heavy")` another one of a class; `set_body({"shape": 0.5})` sets shapes by name.
 - **Moving the bones itself**: the `Skeleton3D` has the meta `humanoid_bones`, a dictionary from Godot's humanoid names to its own (`LeftUpperArm` to
   `mixamorig_LeftArm`), with the ones picked by hand in it. The root has the meta `arms_out`, 0 to 1, from the slider (shown when the list says `arms_out=true`).
 
@@ -178,7 +184,7 @@ whole repo won't work: it has its own `project.godot`, and Godot skips folders w
   crates made from code. Drop a model at `user_models/scenes/demo/engine.glb` and run.
 - `tools/check_scripts.gd`: loads every script to catch errors.
   `godot --headless --path . -s tools/check_scripts.gd`
-- `tools/test_characters.gd`: 46 checks of the Characters tab with a stick person made there: bone names of five kinds of rigs, what the
+- `tools/test_characters.gd`: 57 checks of the Characters tab with a stick person made there: bone names of five kinds of rigs, what the
   checks notice, the buttons, the saved scene, gear, a new export.
   `godot --headless --path . -s tools/test_characters.gd`
 - `tools/test_model_override.gd`: 33 checks of finding by name, the map, extras,

@@ -5,6 +5,9 @@ extends Node3D
 ## model in and does to it what the recipe says: materials, loose parts hung on bones, gear, effects. Games need nothing for it: it is a Node3D with a
 ## character inside. For gear swaps while playing: get_slots(), get_choices(), wear().
 ##
+## Where the recipe has limits for blend shapes, everybody gets a body of their own between them at once. be() gives somebody with a name the same body every
+## time, be_random() another one of a class.
+##
 ## For games that move the bones themselves it leaves two notes: META_BONES on the Skeleton3D (which bone is which) and META_ARMS_OUT on this node.
 
 const META_BONES: StringName = &"humanoid_bones"
@@ -19,6 +22,8 @@ var dicParts: Dictionary[String, MeshInstance3D] = {}
 var dicAddedNodes: Dictionary[String, Array] = {}
 ## Slot -> what is worn there now.
 var dicWearing: Dictionary[String, String] = {}
+## Blend shape -> how much of it this one has.
+var dicBody: Dictionary[String, float] = {}
 
 
 func _notification(intWhat: int) -> void:
@@ -61,6 +66,26 @@ func build() -> void:
 	for strSlot: String in get_slots():
 		var arrChoices: Array[String] = get_choices(strSlot)
 		wear(strSlot, resRecipe.dicWorn.get(strSlot, arrChoices[0]))
+	if not (resRecipe.dicShapes.is_empty() and resRecipe.dicClasses.is_empty()):
+		be_random()
+
+
+## Somebody the game knows by name: always the same body, by the limits of the class set for them in the Characters tab.
+func be(strMember: String) -> void:
+	set_body(resRecipe.body(resRecipe.class_of(strMember), resRecipe.seed_of(strMember)))
+
+
+## Somebody of a class, or just anybody. Leaves the game's own random numbers alone.
+func be_random(strClass: String = "") -> void:
+	var rngOne: RandomNumberGenerator = RandomNumberGenerator.new()
+	rngOne.randomize()
+	set_body(resRecipe.body(strClass, rngOne.randi()))
+
+
+## Blend shapes by name, for games with ideas of their own.
+func set_body(dicNew: Dictionary[String, float]) -> void:
+	dicBody = dicNew
+	CharacterShapes.apply(self, dicBody)
 
 
 ## The gear slots it has something for.
