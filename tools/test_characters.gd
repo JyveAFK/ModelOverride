@@ -91,7 +91,7 @@ func _check_whole_way() -> void:
 	_check(_about(arrFound, CharacterChecks.Fix.HANG).any(func(strPart: String) -> bool: return strPart.ends_with("Backpack")), "a loose backpack is noticed")
 	_check(not _about(arrFound, CharacterChecks.Fix.HANG).any(func(strPart: String) -> bool: return strPart.ends_with("Body")), "the body is not called loose")
 	_check(_about(arrFound, CharacterChecks.Fix.HIDE).size() == 1, "a rifle of its own is noticed, and the holster isn't one")
-	_check(_about(arrFound, CharacterChecks.Fix.LOOK) == ["White"], "a plain white material is noticed (%s)" % [_about(arrFound, CharacterChecks.Fix.LOOK)])
+	_check(not arrFound.any(func(objOne: CharacterChecks.Finding) -> bool: return objOne.strText.to_lower().contains("material")), "nothing is said about a material that is still to be set")
 	_check(absf(CharacterChecks.tall(nodWho) - 1.8) < 0.02, "1.8 m tall (%.2f)" % CharacterChecks.tall(nodWho))
 
 	# The fixes.
@@ -139,6 +139,8 @@ func _check_whole_way() -> void:
 	_check(nodHat.visible, "and on again")
 	nodGot.free()
 
+	_check_bodies(resRecipe)
+
 	# Opened again, everything is as it was set; and a change isn't seen by the game before it is saved.
 	var resAgain: CharacterRecipe = CharacterFiles.open(STR_ID)
 	_check(resAgain != null and resAgain.dicHangs == resRecipe.dicHangs and resAgain.arrAdded.size() == 1 and resAgain.dicLooks.has("White"), "opened again, it is as it was set")
@@ -158,6 +160,47 @@ func _check_whole_way() -> void:
 	_save_person(CharacterFiles.scene_path("people/own"), false)
 	_check(CharacterFiles.save("people/own", resAgain) != "", "a scene not made here isn't overwritten")
 	await _check_tab()
+
+
+## Blend shapes: limits for everybody and for a class, and bodies that stay the same.
+func _check_bodies(resFrom: CharacterRecipe) -> void:
+	var resRecipe: CharacterRecipe = CharacterFiles.copy_of(resFrom)
+	var nodPlain: CharacterModel = _built(resRecipe)
+	_check(CharacterShapes.count(nodPlain) == ({"big": 2, "smile": 1} as Dictionary[String, int]), "blend shapes are found (%s)" % CharacterShapes.count(nodPlain))
+	_check(nodPlain.dicBody.is_empty(), "without limits nothing is done with them")
+	nodPlain.free()
+	_check(CharacterShapes.of_body({"big": 8, "thin": 4, "smile": 1} as Dictionary[String, int]) == (["big", "thin"] as Array[String]), "those of the body are told from those of a face")
+	resRecipe.dicShapes = {"big": Vector2(0.2, 0.4)}
+	resRecipe.dicClasses = {"Heavy": {"big": Vector2(0.9, 1.0)}, "Scout": {}}
+	resRecipe.dicMembers = {"Ann": {"class": "Heavy"}, "Bob": {"class": "Scout"}}
+	_check(CharacterFiles.save("people/bodies", resRecipe) == "", "saves with limits")
+	var bolWithin: bool = true
+	var dicSeen: Dictionary[float, bool] = {}
+	for intI: int in range(20):
+		var nodOne: CharacterModel = ModelOverride.instantiate_override("people/bodies") as CharacterModel
+		var fltBig: float = _shape(nodOne, "Body", "big")
+		bolWithin = bolWithin and fltBig >= 0.2 and fltBig <= 0.4 and is_equal_approx(fltBig, _shape(nodOne, "Backpack", "big"))
+		dicSeen[fltBig] = true
+		nodOne.be_random("Heavy")
+		bolWithin = bolWithin and _shape(nodOne, "Body", "big") >= 0.9 and _shape(nodOne, "Body", "smile") == 0.0
+		nodOne.free()
+	_check(bolWithin, "everybody is within the limits, the same on every part")
+	_check(dicSeen.size() > 15, "and they differ (%d of 20)" % dicSeen.size())
+	var arrBig: Array[float] = []
+	for strMember: String in ["Ann", "Ann", "Bob"]:
+		var nodOne: CharacterModel = ModelOverride.instantiate_override("people/bodies") as CharacterModel
+		nodOne.be(strMember)
+		arrBig.append(_shape(nodOne, "Body", "big"))
+		nodOne.free()
+	_check(arrBig[0] == arrBig[1] and arrBig[0] >= 0.9, "somebody with a name keeps the body of their class")
+	_check(arrBig[2] >= 0.2 and arrBig[2] <= 0.4, "a class without limits of its own has everybody's")
+	resRecipe.dicMembers["Ann"]["body"] = 7
+	_check(not is_equal_approx(resRecipe.body("Heavy", resRecipe.seed_of("Ann"))["big"], arrBig[0]), "and gets another one when asked")
+
+
+static func _shape(nodWho: CharacterModel, strEnd: String, strShape: String) -> float:
+	var nodPart: MeshInstance3D = nodWho.dicParts[_part(nodWho, strEnd)]
+	return nodPart.get_blend_shape_value(nodPart.find_blend_shape_by_name(strShape))
 
 
 ## The tab itself, with the list of the demo.
@@ -183,6 +226,15 @@ func _check_tab() -> void:
 	nodTab.set_look("White", "tint", Color.GREEN)
 	await process_frame
 	_check(nodTab.state_of("demo/person")[0] == "ready", "the buttons fix them all: %s" % nodTab.state_of("demo/person")[0])
+	nodTab.set_limits("big", Vector2(0.1, 0.1))
+	nodTab.pick_class("Heavy")
+	nodTab.set_limits("big", Vector2(1.0, 1.0))
+	nodTab.changed()
+	await process_frame
+	_check(is_equal_approx(_shape(nodTab.nodPreview.nodWho, "Body", "big"), 1.0), "the class picked is shown with its limits")
+	nodTab.set_member("Bob", "class", "Scout")
+	await process_frame
+	_check(is_equal_approx(_shape(nodTab.nodPreview.nodWho, "Body", "big"), 0.1), "and then whoever was given a class")
 	_check(nodTab.save_picked() and nodTab.dicChanged.is_empty(), "and it is saved")
 	_check(ModelOverride.has_override("demo/person"), "for the game to find")
 	nodTab.queue_free()
@@ -260,7 +312,7 @@ func _save_person(strPath: String, bolOdd: bool) -> void:
 	surBody.set_material(matWhite)
 	var nodBody: MeshInstance3D = MeshInstance3D.new()
 	nodBody.name = "Body"
-	nodBody.mesh = surBody.commit()
+	nodBody.mesh = _with_shapes(surBody.commit_to_arrays(), ["big", "smile"], matWhite)
 	nodBones.add_child(nodBody)
 	nodBody.skin = nodBones.create_skin_from_rest_transforms()
 	nodBody.skeleton = NodePath("..")
@@ -270,12 +322,32 @@ func _save_person(strPath: String, bolOdd: bool) -> void:
 		var mshPart: BoxMesh = BoxMesh.new()
 		mshPart.size = Vector3(0.2, 0.2, 0.1)
 		mshPart.material = matGrey
-		nodPart.mesh = mshPart
+		nodPart.mesh = _with_shapes(mshPart.get_mesh_arrays(), ["big"], matGrey) if strPart == "Backpack" else (mshPart as Mesh)
 		nodPart.position = {"Backpack": Vector3(0, 1.3, -0.2), "Rifle": Vector3(-0.7, 1.4, 0), "Gun_Holster": Vector3(0.15, 0.8, 0)}[strPart]
 		nodRoot.add_child(nodPart)
 	for nodOne: Node in nodRoot.find_children("*", "", true, false):
 		nodOne.owner = nodRoot
 	_save(nodRoot, strPath)
+
+
+## The same mesh with blend shapes, each of which makes it half as wide again.
+static func _with_shapes(arrMesh: Array, arrShapes: Array[String], matLook: Material) -> ArrayMesh:
+	var mshOut: ArrayMesh = ArrayMesh.new()
+	var arrAll: Array[Array] = []
+	for strShape: String in arrShapes:
+		mshOut.add_blend_shape(strShape)
+		var arrOne: Array = []
+		arrOne.resize(Mesh.ARRAY_TANGENT + 1)
+		var pckWide: PackedVector3Array = (arrMesh[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+		for intI: int in range(pckWide.size()):
+			pckWide[intI].x *= 1.5
+		arrOne[Mesh.ARRAY_VERTEX] = pckWide
+		arrOne[Mesh.ARRAY_NORMAL] = arrMesh[Mesh.ARRAY_NORMAL]
+		arrOne[Mesh.ARRAY_TANGENT] = arrMesh[Mesh.ARRAY_TANGENT]
+		arrAll.append(arrOne)
+	mshOut.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrMesh, arrAll)
+	mshOut.surface_set_material(0, matLook)
+	return mshOut
 
 
 func _hat() -> PackedScene:

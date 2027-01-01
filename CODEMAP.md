@@ -51,6 +51,7 @@ The models folder is `res://user_models` (gitignored) unless another is set in t
   gear, effects. Run time too; `wear()` for gear swaps.
 - `character_recipe.gd` (`CharacterRecipe`): the resource inside that scene with all that was set. Also makes the changed materials.
 - `character_bones.gd` (`CharacterBones`): which bone is which, by name; whether a part follows the skeleton; where a loose one belongs. Run time too.
+- `character_shapes.gd` (`CharacterShapes`): blend shapes by name over all parts: finds and sets them. Run time too. The limits are in the recipe (`limits`, `body`).
 - `character_checks.gd` (`CharacterChecks`): the list of what is right and wrong, each with its fix. Changes nothing itself.
 - `character_list.gd` (`CharacterList`): reads `res://model_characters.cfg`, the characters a game expects.
 - `character_files.gd` (`CharacterFiles`): copies files in, opens and saves recipes.

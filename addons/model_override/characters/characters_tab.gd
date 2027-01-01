@@ -31,6 +31,11 @@ var dicRecipes: Dictionary[String, CharacterRecipe] = {}
 var dicChanged: Dictionary[String, bool] = {}
 ## Slots typed in here that nothing is in yet.
 var arrOwnSlots: Array[String] = []
+## Whose limits the sliders are for: a class, or "" for everybody.
+var strClass: String = ""
+## Who stands in the preview: somebody by name, or "" for anybody of strClass, with this number.
+var strShown: String = ""
+var intShown: int = 0
 var _cbPicked: Callable
 var _dicFolded: Dictionary[String, bool] = {"Bones": true}
 var _bolBusy: bool = false
@@ -164,11 +169,14 @@ func pick(strId: String) -> void:
 	strPicked = strId
 	if bolOther:
 		say("")
+		strClass = ""
+		strShown = ""
 	for tritOne: TreeItem in treWho.get_root().get_children() if treWho.get_root() != null else []:
 		if tritOne.get_metadata(0) == strId and not tritOne.is_selected(0):
 			tritOne.select(0)
 			return # Which comes back here.
 	nodPreview.show_recipe(recipe(), bolOther)
+	show_body()
 	fill_form()
 
 
@@ -182,6 +190,7 @@ func changed() -> void:
 	dicChanged[strPicked] = true
 	recipe().forget_made()
 	nodPreview.show_recipe(recipe(), false)
+	show_body()
 	if not _bolFormAsked: # Not at once: the button that was pressed is part of the form.
 		_bolFormAsked = true
 		_after_change.call_deferred()
@@ -228,6 +237,7 @@ func fill_form() -> void:
 		return
 	_fill_checks()
 	_fill_looks()
+	_fill_shapes()
 	_fill_parts()
 	_fill_added()
 	_fill_size()
@@ -258,8 +268,6 @@ func fix_name(objOne: CharacterChecks.Finding) -> String:
 			return "Hang on " + strHook if strHook != "" else ""
 		CharacterChecks.Fix.HIDE:
 			return "Hide"
-		CharacterChecks.Fix.LOOK:
-			return "Texture…"
 		CharacterChecks.Fix.SIZE:
 			return "Make it %.1f m" % FLT_PERSON
 		CharacterChecks.Fix.CLEAR_MAP:
@@ -279,8 +287,6 @@ func fix(objOne: CharacterChecks.Finding) -> void:
 		CharacterChecks.Fix.HIDE:
 			recipe().arrHidden.append(objOne.strAbout)
 			changed()
-		CharacterChecks.Fix.LOOK:
-			ask_picture(objOne.strAbout, "albedo")
 		CharacterChecks.Fix.SIZE:
 			recipe().fltScale *= FLT_PERSON / CharacterChecks.tall(nodPreview.nodWho)
 			changed()
@@ -359,6 +365,166 @@ func set_look(strLook: String, strKey: String, varValue: Variant) -> void:
 	if strKey == "albedo" and not dicLook.has("tint"):
 		dicLook["tint"] = Color.WHITE # The colour it came with was there instead of a texture, and would darken this one.
 	changed()
+
+
+# ---------------------------------------------------------------- blend shapes
+
+func _fill_shapes() -> void:
+	var vbxShapes: VBoxContainer = _section("Body shapes")
+	var resNow: CharacterRecipe = recipe()
+	var dicCount: Dictionary[String, int] = CharacterShapes.count(nodPreview.nodWho)
+	if dicCount.is_empty():
+		vbxShapes.add_child(_text("This model has no blend shapes. If it should: Blender leaves them out of a .glb when \"Apply Modifiers\" is on.", COL_NOTE))
+		return
+	vbxShapes.add_child(_text("Everybody gets a body of their own, somewhere between the two sliders of each shape: left the least, right the most.", COL_NOTE))
+	var arrMembers: Array = Array(dicList[strPicked]["members"])
+	if not arrMembers.is_empty():
+		_fill_classes(vbxShapes)
+	var arrBody: Array[String] = CharacterShapes.of_body(dicCount)
+	var arrRest: Array[String] = []
+	for strShape: String in dicCount:
+		if strShape in arrBody or resNow.dicShapes.has(strShape) or resNow.dicClasses.values().any(func(dicOwn: Dictionary) -> bool: return dicOwn.has(strShape)):
+			_limits_row(vbxShapes, strShape)
+		else:
+			arrRest.append(strShape)
+	if not arrRest.is_empty():
+		arrRest.sort()
+		var optMore: OptionButton = OptionButton.new()
+		optMore.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		optMore.fit_to_longest_item = false
+		optMore.add_item("choose…")
+		for strShape: String in arrRest:
+			optMore.add_item(strShape)
+		optMore.item_selected.connect(func(intItem: int) -> void:
+			if intItem > 0:
+				set_limits(arrRest[intItem - 1], Vector2.ZERO)
+				changed())
+		_row(vbxShapes, "One more, e.g. a face").add_child(optMore)
+	vbxShapes.add_child(_button("Show somebody else" if strClass == "" else "Show another %s" % strClass, "Another body within these limits. Only to look at.", func() -> void:
+		strShown = ""
+		intShown = randi()
+		show_body()))
+	for strMember: String in arrMembers:
+		_fill_member(_row(vbxShapes, strMember), strMember)
+
+
+## Which class the sliders are for, and new ones.
+func _fill_classes(vbxIn: VBoxContainer) -> void:
+	var arrClasses: Array[String] = classes()
+	if not strClass in arrClasses:
+		strClass = ""
+	var optClass: OptionButton = OptionButton.new()
+	optClass.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for strOne: String in arrClasses:
+		optClass.add_item(strOne if strOne != "" else "Everybody")
+	optClass.selected = arrClasses.find(strClass)
+	optClass.item_selected.connect(func(intItem: int) -> void: pick_class(arrClasses[intItem]))
+	_row(vbxIn, "Limits for").add_child(optClass)
+	var lneClass: LineEdit = LineEdit.new()
+	lneClass.placeholder_text = "e.g. Sniper, then Enter"
+	lneClass.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lneClass.text_submitted.connect(func(strText: String) -> void:
+		if strText.strip_edges() != "":
+			recipe().dicClasses.get_or_add(strText.strip_edges(), {})
+			strClass = strText.strip_edges()
+			changed())
+	_row(vbxIn, "New class").add_child(lneClass)
+
+
+## "" for everybody, those the game begins with, and your own.
+func classes() -> Array[String]:
+	var arrOut: Array[String] = [""]
+	for strOne: String in Array(dicList[strPicked]["classes"]) + recipe().dicClasses.keys():
+		if not strOne in arrOut:
+			arrOut.append(strOne)
+	return arrOut
+
+
+func pick_class(strNew: String) -> void:
+	strClass = strNew
+	strShown = ""
+	show_body()
+	fill_form.call_deferred()
+
+
+func _limits_row(vbxIn: VBoxContainer, strShape: String) -> void:
+	var hbxRow: HBoxContainer = _row(vbxIn, strShape)
+	var bolOwn: bool = (recipe().dicClasses.get(strClass, {}) as Dictionary).has(strShape)
+	var arrSliders: Array[HSlider] = []
+	var arrNumbers: Array[Label] = []
+	for intEnd: int in range(2):
+		var sldEnd: HSlider = HSlider.new()
+		sldEnd.max_value = 1.5
+		sldEnd.step = 0.05
+		sldEnd.value = recipe().limits(strShape, strClass)[intEnd]
+		sldEnd.custom_minimum_size = Vector2(75, 0)
+		sldEnd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sldEnd.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sldEnd.tooltip_text = ["The least of it anybody gets.", "The most of it anybody gets. 1 is as it was modelled."][intEnd]
+		sldEnd.scrollable = false # The wheel is for the form.
+		var lblNumber: Label = Label.new()
+		lblNumber.custom_minimum_size = Vector2(36, 0)
+		lblNumber.text = "%.2f" % sldEnd.value
+		hbxRow.add_child(sldEnd)
+		hbxRow.add_child(lblNumber)
+		arrSliders.append(sldEnd)
+		arrNumbers.append(lblNumber)
+	for intEnd: int in range(2):
+		arrSliders[intEnd].value_changed.connect(func(fltNew: float) -> void:
+			var vc2New: Vector2 = Vector2(minf(arrSliders[0].value, fltNew), maxf(arrSliders[1].value, fltNew)) # One pushes the other along.
+			vc2New[intEnd] = fltNew
+			set_limits(strShape, vc2New)
+			for intI: int in range(2):
+				arrSliders[intI].set_value_no_signal(vc2New[intI])
+				arrNumbers[intI].text = "%.2f" % vc2New[intI]
+			show_body({strShape: fltNew})) # What this much of it looks like.
+		arrSliders[intEnd].drag_ended.connect(func(_bolNew: bool) -> void: _after_change.call_deferred())
+	if strClass != "":
+		var btnBack: Button = _button("As all", "Take the limits that everybody has.", func() -> void:
+			recipe().dicClasses[strClass].erase(strShape)
+			changed())
+		btnBack.disabled = not bolOwn
+		hbxRow.add_child(btnBack)
+
+
+## For the class picked, or for everybody.
+func set_limits(strShape: String, vc2New: Vector2) -> void:
+	if strClass == "":
+		recipe().dicShapes[strShape] = vc2New
+	else:
+		recipe().dicClasses.get_or_add(strClass, {})[strShape] = vc2New
+	dicChanged[strPicked] = true
+
+
+func _fill_member(hbxRow: HBoxContainer, strMember: String) -> void:
+	var optClass: OptionButton = OptionButton.new()
+	var arrClasses: Array[String] = classes()
+	for strOne: String in arrClasses:
+		optClass.add_item(strOne if strOne != "" else "no class")
+	optClass.selected = maxi(arrClasses.find(recipe().class_of(strMember)), 0)
+	optClass.item_selected.connect(func(intItem: int) -> void: set_member(strMember, "class", arrClasses[intItem]))
+	hbxRow.add_child(optClass)
+	hbxRow.add_child(_button("Show", "As the game will show them.", func() -> void:
+		strShown = strMember
+		show_body()))
+	hbxRow.add_child(_button("New body", "Another one within the same limits, which they then keep.", func() -> void: set_member(strMember, "body", randi())))
+
+
+func set_member(strMember: String, strKey: String, varValue: Variant) -> void:
+	recipe().dicMembers.get_or_add(strMember, {})[strKey] = varValue
+	strShown = strMember
+	changed()
+
+
+## Gives the one in the preview the body of whoever is to be shown. dicInstead: shapes to show as they are.
+func show_body(dicInstead: Dictionary[String, float] = {}) -> void:
+	if recipe() == null or nodPreview.nodWho == null:
+		return
+	var dicBody: Dictionary[String, float] = recipe().body(strClass, intShown)
+	if strShown != "":
+		dicBody = recipe().body(recipe().class_of(strShown), recipe().seed_of(strShown))
+	dicBody.merge(dicInstead, true)
+	nodPreview.nodWho.set_body(dicBody)
 
 
 func _fill_parts() -> void:

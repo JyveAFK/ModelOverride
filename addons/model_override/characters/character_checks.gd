@@ -5,7 +5,7 @@ extends RefCounted
 ## for each fix. Changes nothing.
 
 enum Level { GOOD, NOTE, PROBLEM }
-enum Fix { NONE, BONES, HANG, HIDE, LOOK, SIZE, CLEAR_MAP, NEWER }
+enum Fix { NONE, BONES, HANG, HIDE, SIZE, CLEAR_MAP, NEWER }
 
 ## Words in the names of parts that look like a weapon, and in those that only have to do with one.
 const ARR_WEAPONS: Array[String] = ["rifle", "gun", "pistol", "weapon", "sword", "smg"]
@@ -17,7 +17,7 @@ class Finding:
 	var enmLevel: Level = Level.GOOD
 	var strText: String = ""
 	var enmFix: Fix = Fix.NONE
-	## What the fix is about: a part or a material.
+	## The part that the fix is about.
 	var strAbout: String = ""
 
 
@@ -43,7 +43,6 @@ static func look_over(nodWho: CharacterModel, strId: String, dicWants: Dictionar
 	if dicWants.get("skeleton", true):
 		_bones(arrOut, nodWho)
 	_size(arrOut, nodWho)
-	_looks(arrOut, nodWho)
 	if dicWants.get("weapon", false):
 		for strPart: String in nodWho.dicParts:
 			if _is_weapon(strPart.get_file()) and not strPart in resRecipe.arrHidden:
@@ -116,26 +115,6 @@ static func looks(nodWho: CharacterModel) -> Dictionary[String, Material]:
 			for intI: int in range(nodPart.mesh.get_surface_count()):
 				dicOut[CharacterRecipe.look_name(nodPart, intI)] = nodPart.get_active_material(intI)
 	return dicOut
-
-
-## No picture on it, and as good as white: something got lost on the way.
-static func is_blank(matLook: Material) -> bool:
-	if matLook == null:
-		return true
-	var matBase: BaseMaterial3D = matLook as BaseMaterial3D
-	return matBase != null and matBase.albedo_texture == null and not matBase.vertex_color_use_as_albedo and matBase.albedo_color.get_luminance() > 0.75 \
-			and matBase.albedo_color.s < 0.1 and not matBase.emission_enabled
-
-
-static func _looks(arrOut: Array[Finding], nodWho: CharacterModel) -> void:
-	var dicLooks: Dictionary[String, Material] = looks(nodWho)
-	var bolBlank: bool = false
-	for strLook: String in dicLooks:
-		if is_blank(dicLooks[strLook]) and not nodWho.resRecipe.dicLooks.has(strLook):
-			bolBlank = true
-			arrOut.append(Finding.new(Level.PROBLEM, "Material \"%s\" has no texture and shows plain white." % strLook, Fix.LOOK, strLook))
-	if not bolBlank and not dicLooks.is_empty():
-		arrOut.append(Finding.new(Level.GOOD, "Materials: %d, all with a texture or a colour." % dicLooks.size()))
 
 
 static func _is_weapon(strPart: String) -> bool:
