@@ -76,9 +76,11 @@ gets your model ready before you start the game:
    notices, and one button takes it; everything you set stays, as long as parts, materials and bones keep their names.
 2. **Checks**: bones that are missing (by name), parts that don't follow the skeleton, a wrong size, a weapon that is part of the
    model. Most have a button that fixes them.
-3. **Materials**: **Material for all…** loads one ready-made material (`.tres`, `.res`, `.material`) and puts it on everything; **Material…** on a row does
-   the same for that one. It is used where it is and just as it was made, so a colour or pictures set here before go. A colour can be set on top, and under
-   **More** are pictures instead: colours, normal, ORM and glow maps, from anywhere (copied in), and **As it came** to go back.
+3. **Materials**: each has the same box as in the Inspector: a new StandardMaterial3D, ORMMaterial3D or ShaderMaterial, Quick Load, Load, or one dragged in
+   from the FileSystem dock. **Material for all** does them all at once. A click opens the material in the Inspector, and the character follows as you
+   change it; **Save** keeps those changes too, for every character with that material. A new one gets a file of its own in `user_models/materials/`.
+   A picked material is used just as it was made, so a colour or pictures set here before go. A colour can be set on top, and under **More** are pictures
+   from the project instead: colours, normal, ORM and glow maps, and **As it came** to go back.
 4. **Body shapes**: the model's blend shapes (shape keys), each with a least and a most. Everybody gets a body of their own between the two, the same on every
    part that has the shape. Classes ("Heavy", "Scout", your own) can have limits of their own, and people the game knows by name get a class and keep their body.
    **Show somebody else** tries another one. The values set in Blender don't come along: Godot starts every shape at 0. Blender leaves shapes out of a `.glb`
@@ -121,7 +123,7 @@ user_models/              (gitignored)
     train/engine.glb      found by name for the id train/engine, no map entry needed
   meshes/                 .res .tres .obj meshes (also found by name: meshes/<id>.res)
   materials/              materials your models use
-  characters/             what the Characters tab copied in: model files, textures
+  characters/             what the Characters tab copied in: model files
 ```
 
 Either name a file after its id and it's picked up automatically, or pick any file for an
@@ -186,8 +188,8 @@ whole repo won't work: it has its own `project.godot`, and Godot skips folders w
   crates made from code. Drop a model at `user_models/scenes/demo/engine.glb` and run.
 - `tools/check_scripts.gd`: loads every script to catch errors.
   `godot --headless --path . -s tools/check_scripts.gd`
-- `tools/test_characters.gd`: 68 checks of the Characters tab with a stick person made there: bone names of five kinds of rigs, what the
-  checks notice, the buttons, ready-made materials, the saved scene, gear, a new export.
+- `tools/test_characters.gd`: 77 checks of the Characters tab with a stick person made there: bone names of five kinds of rigs, what the
+  checks notice, the buttons, materials, the saved scene, gear, a new export.
   `godot --headless --path . -s tools/test_characters.gd`
 - `tools/test_model_override.gd`: 33 checks of finding by name, the map, extras,
   fallbacks, run-time glTF, ModelSlot swaps and markers, and the dock's scanner. Your own

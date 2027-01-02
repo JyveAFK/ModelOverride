@@ -13,6 +13,9 @@ longer called a problem: they are set in Godot on purpose.
 2 Jan 2027 (1.3): ready-made materials first, for one or for all. The red "team.tscn:1 - Parse Error: ." on a first save came from Godot itself: with "safe save"
 off in the editor settings it looks for the id of a new scene in the file it has just emptied to write it. Scenes are now written elsewhere and then copied.
 
+Later that day (1.4): the Inspector's own material box (EditorResourcePicker, which only works inside the editor, so the tests see labels in its place).
+Materials changed in the Inspector are noticed through its `property_edited`; an undo isn't, but Godot saves that itself with Ctrl+S.
+
 Pieces:
 - `model_override.gd` (ModelOverride, static): settings in user://model_override.cfg,
   map in <folder>/model_map.cfg, registry in res://model_placeholders.cfg, finding by name,

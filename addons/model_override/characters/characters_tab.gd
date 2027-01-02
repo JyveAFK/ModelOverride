@@ -7,7 +7,10 @@ extends HSplitContainer
 const STR_MODELS: String = "*.glb,*.gltf,*.fbx,*.tscn,*.scn;Models"
 const STR_THINGS: String = "*.glb,*.gltf,*.tscn,*.scn,*.fbx;Models and scenes"
 const STR_PICTURES: String = "*.png,*.jpg,*.jpeg,*.webp,*.tga,*.dds,*.exr;Pictures"
-const STR_MATERIALS: String = "*.tres,*.res,*.material;Materials"
+## What can be made new in a material box: the same three as on a mesh in the Inspector.
+const STR_MATERIALS: String = "BaseMaterial3D,ShaderMaterial"
+## How long an edit in the Inspector has to rest before the form follows.
+const FLT_EDIT_REST: float = 0.3
 const FLT_PERSON: float = 1.8
 const COL_GOOD: Color = Color(0.5, 0.9, 0.55)
 const COL_NOTE: Color = Color(0.7, 0.8, 1.0)
@@ -36,8 +39,11 @@ var strClass: String = ""
 ## Who stands in the preview: somebody by name, or "" for anybody of strClass, with this number.
 var strShown: String = ""
 var intShown: int = 0
-## The folder the last material was picked from.
-var strMaterials: String = ""
+## Godot's own file window, for what is in the project already.
+var fdlProject: FileDialog
+var tmrEdited: Timer
+## Material files edited in the Inspector since they were last saved.
+var arrEdited: Array[Material] = []
 var _cbPicked: Callable
 var _dicFolded: Dictionary[String, bool] = {"Bones": true}
 var _bolBusy: bool = false
@@ -72,6 +78,20 @@ func _init() -> void:
 	fdlPick.use_native_dialog = true
 	fdlPick.file_selected.connect(func(strPath: String) -> void: _cbPicked.call(strPath))
 	add_child(fdlPick)
+	fdlProject = EditorFileDialog.new() if Engine.is_editor_hint() else FileDialog.new()
+	fdlProject.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fdlProject.access = FileDialog.ACCESS_RESOURCES
+	fdlProject.file_selected.connect(func(strPath: String) -> void: _cbPicked.call(strPath))
+	add_child(fdlProject)
+	tmrEdited = Timer.new()
+	tmrEdited.one_shot = true
+	tmrEdited.wait_time = FLT_EDIT_REST
+	tmrEdited.timeout.connect(func() -> void:
+		if recipe() != null and not _is_asking():
+			changed())
+	add_child(tmrEdited)
+	if Engine.is_editor_hint():
+		EditorInterface.get_inspector().property_edited.connect(func(_strProperty: String) -> void: material_edited(EditorInterface.get_inspector().get_edited_object() as Material))
 
 
 func _make_middle() -> Control:
@@ -315,34 +335,51 @@ func _fill_looks() -> void:
 	var dicLooks: Dictionary[String, Material] = CharacterChecks.looks(nodPreview.nodWho)
 	var arrAll: Array[String] = dicLooks.keys()
 	if not arrAll.is_empty():
-		vbxLooks.add_child(_button("Material for all…", "Loads one ready-made material and puts it on everything in this list.", ask_material.bind(arrAll)))
+		var arrPicked: Array = arrAll.map(func(strLook: String) -> Material: return _picked_for(strLook))
+		var matAll: Material = arrPicked[0] if arrPicked.count(arrPicked[0]) == arrPicked.size() else null
+		_row(vbxLooks, "Material for all").add_child(_material_box(matAll, arrAll))
+		vbxLooks.add_child(HSeparator.new())
 	for strLook: String in dicLooks:
 		var matNow: BaseMaterial3D = dicLooks[strLook] as BaseMaterial3D
-		var hbxRow: HBoxContainer = _row(vbxLooks, strLook)
+		var matPicked: Material = _picked_for(strLook)
+		var hbxRow: HBoxContainer = _row(vbxLooks, strLook if matPicked == null else "%s\n%s" % [strLook, matPicked.resource_path.get_file()])
 		var texNow: Texture2D = matNow.albedo_texture if matNow != null else null
-		var matPicked: Material = recipe().dicLooks.get(strLook, {}).get("material", null) as Material
-		var btnMaterial: Button = _button("Material…", "Loads a ready-made material for it (.tres, .res or .material).", ask_material.bind([strLook] as Array[String]))
-		if matPicked != null:
-			btnMaterial.text = matPicked.resource_path.get_file().get_basename()
-			btnMaterial.tooltip_text = "%s\nPress to load another one." % matPicked.resource_path
-		if texNow != null:
-			btnMaterial.icon = texNow
-			btnMaterial.expand_icon = true
-		btnMaterial.clip_text = true
-		btnMaterial.custom_minimum_size = Vector2(130, 28)
-		hbxRow.add_child(btnMaterial)
+		hbxRow.add_child(_material_box(matPicked, [strLook] as Array[String]))
 		var bolShader: bool = dicLooks[strLook] is ShaderMaterial # Has no colour or pictures that can be changed from here.
 		var colNow: Color = matNow.albedo_color if matNow != null else Color.WHITE
 		var cpbTint: ColorPickerButton = ColorPickerButton.new()
 		cpbTint.color = colNow
 		cpbTint.disabled = bolShader
-		cpbTint.custom_minimum_size = Vector2(40, 0)
+		cpbTint.custom_minimum_size = Vector2(40, 28)
+		cpbTint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		cpbTint.tooltip_text = "A shader material has its colours in the material itself." if bolShader else "Its colour. With a picture, that is multiplied by it: white leaves it as it is."
 		cpbTint.popup_closed.connect(func() -> void:
 			if cpbTint.color != colNow: # Only looked at: the material stays as it was made.
 				set_look(strLook, "tint", cpbTint.color))
 		hbxRow.add_child(cpbTint)
-		hbxRow.add_child(_look_menu(strLook, texNow, arrAll, bolShader))
+		var mbtMore: MenuButton = _look_menu(strLook, texNow, arrAll, bolShader)
+		mbtMore.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hbxRow.add_child(mbtMore)
+
+
+## The material picked for a look, or null if it has the model's own.
+func _picked_for(strLook: String) -> Material:
+	return recipe().dicLooks.get(strLook, {}).get("material", null) as Material
+
+
+## The box a mesh has for its material in the Inspector: a new one, Quick Load, Load, one dragged in; and a click opens it in the Inspector.
+func _material_box(matNow: Material, arrLooks: Array[String]) -> Control:
+	if not Engine.is_editor_hint(): # The tests: that box needs the editor around it.
+		var lblNow: Label = Label.new()
+		lblNow.text = matNow.resource_path.get_file() if matNow != null else "<empty>"
+		return lblNow
+	var epkOut: EditorResourcePicker = EditorResourcePicker.new()
+	epkOut.base_type = STR_MATERIALS
+	epkOut.edited_resource = matNow
+	epkOut.custom_minimum_size = Vector2(170, 0)
+	epkOut.resource_changed.connect(func(resNew: Resource) -> void: put_material(resNew as Material, arrLooks))
+	epkOut.resource_selected.connect(func(resNow: Resource, _bolInspect: bool) -> void: EditorInterface.inspect_object(resNow, "", true))
+	return epkOut
 
 
 func _look_menu(strLook: String, texNow: Texture2D, arrLooks: Array[String], bolShader: bool) -> MenuButton:
@@ -775,16 +812,10 @@ func ask_file(strFilter: String, cbNew: Callable) -> void:
 	fdlPick.popup_centered_ratio(0.6)
 
 
-## A ready-made material for some of the looks. Opens where the last one came from, or else in the models folder's own place for them.
-func ask_material(arrLooks: Array[String]) -> void:
-	var strFolder: String = strMaterials if strMaterials != "" else ModelOverride.get_folder().path_join("materials")
-	if DirAccess.dir_exists_absolute(strFolder):
-		fdlPick.current_dir = ProjectSettings.globalize_path(strFolder)
-	ask_file(STR_MATERIALS, func(strPath: String) -> void: await use_material(strPath, arrLooks))
-
-
 func ask_picture(strLook: String, strKey: String) -> void:
-	ask_file(STR_PICTURES, func(strPath: String) -> void: await _use_picture(strPath, strLook, strKey))
+	_cbPicked = _use_picture.bind(strLook, strKey)
+	fdlProject.filters = PackedStringArray([STR_PICTURES])
+	fdlProject.popup_centered_ratio(0.6)
 
 
 ## A model file for the one picked, from anywhere and whatever it is called.
@@ -829,30 +860,57 @@ func add_thing(strPath: String) -> void:
 
 
 func _use_picture(strPath: String, strLook: String, strKey: String) -> void:
-	var strId: String = strPicked
-	var resLoaded: Resource = await _bring(strPath)
-	if resLoaded == null or strId != strPicked:
-		return
-	if resLoaded is Texture2D:
-		set_look(strLook, strKey, resLoaded)
+	var texNew: Texture2D = ResourceLoader.load(strPath) as Texture2D
+	if texNew != null:
+		set_look(strLook, strKey, texNew)
 	else:
 		say("%s isn't a picture." % strPath.get_file(), COL_PROBLEM)
 
 
-## Puts a material on these looks just as it was made: a colour or pictures set here before would change it, so they go.
-func use_material(strPath: String, arrLooks: Array[String]) -> void:
-	var strId: String = strPicked
-	var resLoaded: Resource = await _bring(strPath)
-	if resLoaded == null or strId != strPicked:
-		return
-	if not resLoaded is Material:
-		say("%s isn't a material." % strPath.get_file(), COL_PROBLEM)
-		return
-	strMaterials = strPath.get_base_dir()
-	for strLook: String in arrLooks:
-		recipe().dicLooks[strLook] = {"material": resLoaded}
+## Puts a material on these looks just as it was made: a colour or pictures set here before would change it, so they go. Null for the model's own again.
+## One without a file of its own (a new one, or a copy) gets one, and opens in the Inspector.
+func put_material(matNew: Material, arrLooks: Array[String]) -> void:
+	var matUse: Material = matNew
+	if matNew == null:
+		for strLook: String in arrLooks:
+			recipe().dicLooks.erase(strLook)
+	else:
+		if matNew.resource_path == "" or matNew.resource_path.contains("::"):
+			matUse = CharacterFiles.keep_material(matNew, arrLooks[0] if arrLooks.size() == 1 else strPicked.get_file())
+			if matUse == null:
+				say("The new material can't be saved in %s." % CharacterFiles.materials_folder(), COL_PROBLEM)
+				_after_change.call_deferred() # The box shows it already.
+				return
+			if Engine.is_editor_hint():
+				EditorInterface.get_resource_filesystem().update_file(matUse.resource_path)
+				EditorInterface.inspect_object.call_deferred(matUse, "", true)
+		for strLook: String in arrLooks:
+			recipe().dicLooks[strLook] = {"material": matUse}
 	changed()
-	say("%s is on %s. Save it when it looks right." % [strPath.get_file(), arrLooks[0] if arrLooks.size() == 1 else "all %d materials" % arrLooks.size()])
+	var strWhere: String = arrLooks[0] if arrLooks.size() == 1 else "all %d materials" % arrLooks.size()
+	if matUse == null:
+		say("The model's own again on %s." % strWhere)
+	else:
+		say("%s is on %s. Save it when it looks right." % [matUse.resource_path.get_file(), strWhere])
+
+
+## Somebody changed a material in the Inspector. Is it one of these, then it is to be saved with them, and the form follows.
+func material_edited(matWhich: Material) -> void:
+	if matWhich == null or recipe() == null or not recipe().dicLooks.values().any(func(dicLook: Dictionary) -> bool: return dicLook.get("material", null) == matWhich):
+		return
+	if not matWhich in arrEdited:
+		arrEdited.append(matWhich)
+	dicChanged[strPicked] = true
+	say("%s was changed. Save keeps that too." % matWhich.resource_path.get_file())
+	tmrEdited.start()
+
+
+## Whether a window of the form is open, such as Load or a menu, or Quick Load, which is the editor's own. A new form would leave it with nobody to tell.
+func _is_asking() -> bool:
+	var arrWindows: Array[Node] = vbxForm.find_children("*", "Window", true, false)
+	if Engine.is_editor_hint():
+		arrWindows.append_array(EditorInterface.get_base_control().find_children("*", "EditorQuickOpenDialog", true, false))
+	return arrWindows.any(func(nodOne: Node) -> bool: return (nodOne as Window).visible)
 
 
 ## Copies a file into the models folder, has Godot import it, and loads it. Null, having said why, if that fails.
@@ -918,6 +976,11 @@ func save_picked() -> bool:
 
 
 func _save(strId: String) -> bool:
+	for matOne: Material in arrEdited:
+		if ResourceSaver.save(matOne, matOne.resource_path) != OK:
+			say("%s can't be saved." % matOne.resource_path, COL_PROBLEM)
+			return false
+	arrEdited.clear()
 	var strWrong: String = CharacterFiles.save(strId, dicRecipes[strId])
 	if strWrong != "":
 		say(strWrong, COL_PROBLEM)
@@ -942,5 +1005,5 @@ func _test() -> void:
 func _notification(intWhat: int) -> void:
 	if intWhat == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree() and not _bolStarted:
 		refresh()
-	elif intWhat == NOTIFICATION_APPLICATION_FOCUS_IN and _bolStarted and is_visible_in_tree() and not _bolBusy:
+	elif intWhat == NOTIFICATION_APPLICATION_FOCUS_IN and _bolStarted and is_visible_in_tree() and not _bolBusy and not _is_asking():
 		_after_change.call_deferred() # Back from Blender: perhaps there is a newer export.

@@ -1,13 +1,14 @@
 @tool
 class_name CharacterFiles
 extends RefCounted
-## The files of the Characters tab, all in your models folder, which git ignores: model files copied in from anywhere, textures, and the finished scenes.
+## The files of the Characters tab, all in your models folder, which git ignores: model files copied in from anywhere, new materials, and the finished scenes.
 ##
 ##   scenes/<id>.tscn           what the game loads: a CharacterModel with its recipe
-##   characters/<name>/...      the model file it points at, and the textures and other things picked for it
+##   characters/<name>/...      the model file it points at, and the things added to it
+##   materials/...              new materials made in the tab
 
 const STR_FOLDER: String = "characters"
-const STR_HALFWAY: String = "user://model_override_saving.tscn"
+const STR_HALFWAY: String = "user://model_override_saving"
 const ARR_MODELS: Array[String] = ["glb", "gltf", "fbx", "tscn", "scn"]
 
 
@@ -115,19 +116,41 @@ static func save(strId: String, resRecipe: CharacterRecipe) -> String:
 	return ""
 
 
+static func materials_folder() -> String:
+	return ModelOverride.get_folder().path_join("materials")
+
+
+## Gives a new material a file of its own, so that other characters can use it too. One that is inside another file stays there, and a copy is kept.
+## Null if that failed.
+static func keep_material(matNew: Material, strName: String) -> Material:
+	var matOut: Material = matNew.duplicate() as Material if matNew.resource_path != "" else matNew
+	var strPlain: String = strName.validate_filename().replace(",", "").replace(" ", "_")
+	var strTo: String = materials_folder().path_join(strPlain + ".tres")
+	var intSame: int = 1
+	while FileAccess.file_exists(strTo) or ResourceLoader.has_cached(strTo):
+		intSame += 1
+		strTo = materials_folder().path_join("%s_%d.tres" % [strPlain, intSame])
+	DirAccess.make_dir_recursive_absolute(materials_folder())
+	if _write(matOut, strTo) != OK:
+		return null
+	matOut.take_over_path(strTo)
+	return matOut
+
+
 ## Made somewhere else first, and only then put in its place. Written there directly, Godot reads the file it is still writing when it doesn't know it yet,
-## and prints "Parse Error" for a scene that is fine.
-static func _write(scnOut: PackedScene, strTo: String) -> Error:
+## and prints "Parse Error" for a file that is fine.
+static func _write(resOut: Resource, strTo: String) -> Error:
+	var strHalfway: String = "%s.%s" % [STR_HALFWAY, strTo.get_extension()]
 	var intId: int = ResourceLoader.get_resource_uid(strTo) if FileAccess.file_exists(strTo) else ResourceUID.INVALID_ID
 	if intId == ResourceUID.INVALID_ID:
 		intId = ResourceUID.create_id()
-	var intError: Error = ResourceSaver.save(scnOut, STR_HALFWAY)
+	var intError: Error = ResourceSaver.save(resOut, strHalfway)
 	if intError == OK:
-		intError = DirAccess.copy_absolute(STR_HALFWAY, strTo)
+		intError = DirAccess.copy_absolute(strHalfway, strTo)
 	if intError == OK:
 		intError = ResourceSaver.set_uid(strTo, intId) # Godot gives ids only to files in the project.
-	if FileAccess.file_exists(STR_HALFWAY):
-		DirAccess.remove_absolute(STR_HALFWAY)
+	if FileAccess.file_exists(strHalfway):
+		DirAccess.remove_absolute(strHalfway)
 	return intError
 
 
