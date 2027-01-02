@@ -102,6 +102,8 @@ static func _change(matNew: BaseMaterial3D, dicLook: Dictionary) -> void:
 		matNew.normal_texture = dicLook["normal"] as Texture2D
 	if dicLook.has("orm"): # Red: shade in the corners, green: roughness, blue: metal, as in a .glb.
 		var texOrm: Texture2D = dicLook["orm"] as Texture2D
+		if matNew is ORMMaterial3D: # Has one place for it.
+			matNew.orm_texture = texOrm
 		matNew.ao_enabled = true
 		matNew.ao_texture = texOrm
 		matNew.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED

@@ -248,49 +248,61 @@ func _check_materials(nodTab: CharactersTab) -> void:
 	matReady.albedo_color = Color.ORANGE
 	var strReady: String = STR_FOLDER + "/materials/ready.tres"
 	ResourceSaver.save(matReady, strReady)
-	var shdPlain: Shader = Shader.new()
-	shdPlain.code = "shader_type spatial;"
-	var matShader: ShaderMaterial = ShaderMaterial.new()
-	matShader.shader = shdPlain
-	var strShader: String = STR_FOLDER + "/materials/shader.tres"
-	ResourceSaver.save(matShader, strShader)
 	nodTab.set_look("White", "tint", Color.BLUE)
-	await nodTab.use_material(strReady, ["White"] as Array[String])
+	nodTab.put_material(load(strReady) as Material, ["White"] as Array[String])
 	await process_frame
 	var dicNow: Dictionary[String, Material] = CharacterChecks.looks(nodTab.nodPreview.nodWho)
 	_check(dicNow["White"].resource_path == strReady, "a ready-made material is used as it is, without the colour set before")
 	_check(dicNow["Grey"].resource_path != strReady, "and only where it was asked for")
-	_check(_buttons(nodTab).has("ready") and _buttons(nodTab).has("Material…"), "its button has the material's name, the other one asks for one")
-	_press(nodTab, "Material for all…")
-	_check(nodTab.fdlPick.visible and nodTab.fdlPick.current_dir.ends_with("/materials"), "\"Material for all\" asks for a file, where the last one was (%s)" % nodTab.fdlPick.current_dir)
-	nodTab.fdlPick.hide()
-	nodTab.fdlPick.file_selected.emit(strShader)
+	_check(_labels(nodTab).count("ready.tres") == 1 and _labels(nodTab).count("<empty>") == 2, "its box has it, the others are empty (%s)" % [_labels(nodTab).slice(0, 12)])
+
+	# New ones, which have no file yet.
+	nodTab.put_material(ORMMaterial3D.new(), ["Grey"] as Array[String])
 	await process_frame
+	var matOrm: Material = nodTab.recipe().dicLooks["Grey"]["material"]
+	_check(matOrm is ORMMaterial3D and matOrm.resource_path == CharacterFiles.materials_folder() + "/Grey.tres" and FileAccess.file_exists(matOrm.resource_path), "a new one gets a file of its own (%s)" % matOrm.resource_path)
+	nodTab.set_look("Grey", "orm", PlaceholderTexture2D.new())
 	await process_frame
+	_check((CharacterChecks.looks(nodTab.nodPreview.nodWho)["Grey"] as ORMMaterial3D).orm_texture != null and matOrm.get("orm_texture") == null, "a picture on top of it leaves the file alone")
+	nodTab.put_material(ORMMaterial3D.new(), ["Grey"] as Array[String])
+	_check(nodTab.recipe().dicLooks["Grey"]["material"].resource_path.ends_with("/Grey_2.tres"), "and the next one doesn't overwrite it")
+	var shdPlain: Shader = Shader.new()
+	shdPlain.code = "shader_type spatial;"
+	var matShader: ShaderMaterial = ShaderMaterial.new()
+	matShader.shader = shdPlain
+	nodTab.put_material(matShader, dicNow.keys() as Array[String])
+	await process_frame
+	var strShader: String = matShader.resource_path
 	dicNow = CharacterChecks.looks(nodTab.nodPreview.nodWho)
-	_check(dicNow.size() > 1 and dicNow.values().all(func(matOne: Material) -> bool: return matOne.resource_path == strShader), "one material goes on all %d, a shader too" % dicNow.size())
+	_check(dicNow.size() > 1 and dicNow.values().all(func(matOne: Material) -> bool: return matOne == matShader), "one material goes on all %d, a shader too" % dicNow.size())
 	_check(nodTab.lblSaid.text.contains("all %d" % dicNow.size()), "and it says so: %s" % nodTab.lblSaid.text)
-	await nodTab.use_material(STR_FOLDER + "/characters/Teams.tscn", ["White"] as Array[String])
-	_check(nodTab.lblSaid.text.contains("isn't a material") and nodTab.recipe().dicLooks["White"]["material"].resource_path == strShader, "something else is refused")
+	_check(_labels(nodTab).count(strShader.get_file()) == dicNow.size() + 1, "the box for all has it as well")
+
+	# Edited in the Inspector.
+	_check(nodTab.save_picked() and nodTab.dicChanged.is_empty(), "saves")
+	matShader.render_priority = 5
+	nodTab.material_edited(matReady)
+	_check(nodTab.dicChanged.is_empty(), "a material of somebody else is none of its business")
+	nodTab.material_edited(matShader)
+	_check(nodTab.dicChanged.has("demo/person"), "one that is used here is to be saved")
+	_check(nodTab.save_picked() and FileAccess.get_file_as_string(strShader).contains("render_priority = 5"), "and is saved along with the character")
 	_check(nodTab.save_picked(), "saves with materials")
 	# Whether the id stays when it is saved again can only be seen in the editor: Godot doesn't read ids from files outside it.
 	_check(FileAccess.get_file_as_string(CharacterFiles.scene_path("demo/person")).get_slice("\n", 0).contains("uid=\"uid://"), "and the scene has an id")
 	_check(not FileAccess.file_exists(CharacterFiles.STR_HALFWAY), "nothing is left lying about")
 	_check(CharacterFiles.open("demo/person").dicLooks["Grey"]["material"].resource_path == strShader, "the saved scene points at the material")
-	nodTab.recipe().dicLooks.clear()
-	nodTab.changed()
+	nodTab.ask_picture("White", "albedo")
+	_check(nodTab.fdlProject.visible and nodTab.fdlProject.access == FileDialog.ACCESS_RESOURCES, "pictures are asked for in the project")
+	nodTab.fdlProject.hide()
+	nodTab.fdlProject.file_selected.emit(strShader)
+	_check(nodTab.lblSaid.text.contains("isn't a picture"), "something else is refused")
+	nodTab.put_material(null, dicNow.keys() as Array[String])
 	await process_frame
+	_check(nodTab.recipe().dicLooks.is_empty() and CharacterChecks.looks(nodTab.nodPreview.nodWho)["Grey"].resource_name == "Grey", "cleared, the model's own are back")
 
 
-static func _buttons(nodTab: CharactersTab) -> Array:
-	return nodTab.vbxForm.find_children("*", "Button", true, false).map(func(nodOne: Node) -> String: return (nodOne as Button).text)
-
-
-static func _press(nodTab: CharactersTab, strText: String) -> void:
-	for nodOne: Node in nodTab.vbxForm.find_children("*", "Button", true, false):
-		if (nodOne as Button).text == strText:
-			(nodOne as Button).pressed.emit()
-			return
+static func _labels(nodTab: CharactersTab) -> Array:
+	return nodTab.vbxForm.find_children("*", "Label", true, false).map(func(nodOne: Node) -> String: return (nodOne as Label).text)
 
 
 # ---------------------------------------------------------------- the stick person
