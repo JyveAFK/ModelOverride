@@ -36,6 +36,8 @@ var strClass: String = ""
 ## Who stands in the preview: somebody by name, or "" for anybody of strClass, with this number.
 var strShown: String = ""
 var intShown: int = 0
+## The folder the last material was picked from.
+var strMaterials: String = ""
 var _cbPicked: Callable
 var _dicFolded: Dictionary[String, bool] = {"Bones": true}
 var _bolBusy: bool = false
@@ -311,45 +313,57 @@ func _guess_hook(strPart: String) -> String:
 func _fill_looks() -> void:
 	var vbxLooks: VBoxContainer = _section("Materials")
 	var dicLooks: Dictionary[String, Material] = CharacterChecks.looks(nodPreview.nodWho)
+	var arrAll: Array[String] = dicLooks.keys()
+	if not arrAll.is_empty():
+		vbxLooks.add_child(_button("Material for all…", "Loads one ready-made material and puts it on everything in this list.", ask_material.bind(arrAll)))
 	for strLook: String in dicLooks:
 		var matNow: BaseMaterial3D = dicLooks[strLook] as BaseMaterial3D
 		var hbxRow: HBoxContainer = _row(vbxLooks, strLook)
 		var texNow: Texture2D = matNow.albedo_texture if matNow != null else null
-		var btnPicture: Button = _button("Texture…", "The picture with its colours.", ask_picture.bind(strLook, "albedo"))
+		var matPicked: Material = recipe().dicLooks.get(strLook, {}).get("material", null) as Material
+		var btnMaterial: Button = _button("Material…", "Loads a ready-made material for it (.tres, .res or .material).", ask_material.bind([strLook] as Array[String]))
+		if matPicked != null:
+			btnMaterial.text = matPicked.resource_path.get_file().get_basename()
+			btnMaterial.tooltip_text = "%s\nPress to load another one." % matPicked.resource_path
 		if texNow != null:
-			btnPicture.icon = texNow
-			btnPicture.expand_icon = true
-			btnPicture.text = "Change…"
-		btnPicture.custom_minimum_size = Vector2(100, 28)
-		hbxRow.add_child(btnPicture)
+			btnMaterial.icon = texNow
+			btnMaterial.expand_icon = true
+		btnMaterial.clip_text = true
+		btnMaterial.custom_minimum_size = Vector2(130, 28)
+		hbxRow.add_child(btnMaterial)
+		var bolShader: bool = dicLooks[strLook] is ShaderMaterial # Has no colour or pictures that can be changed from here.
+		var colNow: Color = matNow.albedo_color if matNow != null else Color.WHITE
 		var cpbTint: ColorPickerButton = ColorPickerButton.new()
-		cpbTint.color = matNow.albedo_color if matNow != null else Color.WHITE
+		cpbTint.color = colNow
+		cpbTint.disabled = bolShader
 		cpbTint.custom_minimum_size = Vector2(40, 0)
-		cpbTint.tooltip_text = "Its colour. With a texture, that is multiplied by it: white leaves it as it is."
-		cpbTint.popup_closed.connect(func() -> void: set_look(strLook, "tint", cpbTint.color))
+		cpbTint.tooltip_text = "A shader material has its colours in the material itself." if bolShader else "Its colour. With a picture, that is multiplied by it: white leaves it as it is."
+		cpbTint.popup_closed.connect(func() -> void:
+			if cpbTint.color != colNow: # Only looked at: the material stays as it was made.
+				set_look(strLook, "tint", cpbTint.color))
 		hbxRow.add_child(cpbTint)
-		hbxRow.add_child(_look_menu(strLook, texNow, dicLooks))
+		hbxRow.add_child(_look_menu(strLook, texNow, arrAll, bolShader))
 
 
-func _look_menu(strLook: String, texNow: Texture2D, dicLooks: Dictionary[String, Material]) -> MenuButton:
+func _look_menu(strLook: String, texNow: Texture2D, arrLooks: Array[String], bolShader: bool) -> MenuButton:
 	var mbtMore: MenuButton = MenuButton.new()
 	mbtMore.text = "More"
 	mbtMore.flat = false
 	var popMore: PopupMenu = mbtMore.get_popup()
-	for strItem: String in ["Bumps (normal map)…", "Shade, roughness and metal (ORM map)…", "Glow…", "Another material in its place…", "This texture on all of them", "As it came"]:
+	for strItem: String in ["Picture with its colours…", "Bumps (normal map)…", "Shade, roughness and metal (ORM map)…", "Glow…", "This picture on all of them", "As it came"]:
 		popMore.add_item(strItem)
+	for intItem: int in range(4):
+		popMore.set_item_disabled(intItem, bolShader)
 	popMore.set_item_disabled(4, texNow == null)
 	popMore.set_item_disabled(5, not recipe().dicLooks.has(strLook))
-	popMore.id_pressed.connect(_on_look_menu.bind(strLook, texNow, dicLooks.keys()))
+	popMore.id_pressed.connect(_on_look_menu.bind(strLook, texNow, arrLooks))
 	return mbtMore
 
 
-func _on_look_menu(intItem: int, strLook: String, texNow: Texture2D, arrLooks: Array) -> void:
+func _on_look_menu(intItem: int, strLook: String, texNow: Texture2D, arrLooks: Array[String]) -> void:
 	match intItem:
-		0, 1, 2:
-			ask_picture(strLook, ["normal", "orm", "emission"][intItem])
-		3:
-			ask_file(STR_MATERIALS, func(strPath: String) -> void: await _use_resource(strPath, strLook, "material"))
+		0, 1, 2, 3:
+			ask_picture(strLook, ["albedo", "normal", "orm", "emission"][intItem])
 		4:
 			for strOne: String in arrLooks:
 				recipe().dicLooks.get_or_add(strOne, {}).merge({"albedo": texNow, "tint": Color.WHITE}, true)
@@ -761,8 +775,16 @@ func ask_file(strFilter: String, cbNew: Callable) -> void:
 	fdlPick.popup_centered_ratio(0.6)
 
 
+## A ready-made material for some of the looks. Opens where the last one came from, or else in the models folder's own place for them.
+func ask_material(arrLooks: Array[String]) -> void:
+	var strFolder: String = strMaterials if strMaterials != "" else ModelOverride.get_folder().path_join("materials")
+	if DirAccess.dir_exists_absolute(strFolder):
+		fdlPick.current_dir = ProjectSettings.globalize_path(strFolder)
+	ask_file(STR_MATERIALS, func(strPath: String) -> void: await use_material(strPath, arrLooks))
+
+
 func ask_picture(strLook: String, strKey: String) -> void:
-	ask_file(STR_PICTURES, func(strPath: String) -> void: await _use_resource(strPath, strLook, strKey))
+	ask_file(STR_PICTURES, func(strPath: String) -> void: await _use_picture(strPath, strLook, strKey))
 
 
 ## A model file for the one picked, from anywhere and whatever it is called.
@@ -806,15 +828,31 @@ func add_thing(strPath: String) -> void:
 	changed()
 
 
-func _use_resource(strPath: String, strLook: String, strKey: String) -> void:
+func _use_picture(strPath: String, strLook: String, strKey: String) -> void:
 	var strId: String = strPicked
 	var resLoaded: Resource = await _bring(strPath)
 	if resLoaded == null or strId != strPicked:
 		return
-	if resLoaded is Material if strKey == "material" else resLoaded is Texture2D:
+	if resLoaded is Texture2D:
 		set_look(strLook, strKey, resLoaded)
 	else:
-		say("%s isn't a %s." % [strPath.get_file(), "material" if strKey == "material" else "picture"], COL_PROBLEM)
+		say("%s isn't a picture." % strPath.get_file(), COL_PROBLEM)
+
+
+## Puts a material on these looks just as it was made: a colour or pictures set here before would change it, so they go.
+func use_material(strPath: String, arrLooks: Array[String]) -> void:
+	var strId: String = strPicked
+	var resLoaded: Resource = await _bring(strPath)
+	if resLoaded == null or strId != strPicked:
+		return
+	if not resLoaded is Material:
+		say("%s isn't a material." % strPath.get_file(), COL_PROBLEM)
+		return
+	strMaterials = strPath.get_base_dir()
+	for strLook: String in arrLooks:
+		recipe().dicLooks[strLook] = {"material": resLoaded}
+	changed()
+	say("%s is on %s. Save it when it looks right." % [strPath.get_file(), arrLooks[0] if arrLooks.size() == 1 else "all %d materials" % arrLooks.size()])
 
 
 ## Copies a file into the models folder, has Godot import it, and loads it. Null, having said why, if that fails.

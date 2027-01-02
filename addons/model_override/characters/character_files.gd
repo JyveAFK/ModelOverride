@@ -7,6 +7,7 @@ extends RefCounted
 ##   characters/<name>/...      the model file it points at, and the textures and other things picked for it
 
 const STR_FOLDER: String = "characters"
+const STR_HALFWAY: String = "user://model_override_saving.tscn"
 const ARR_MODELS: Array[String] = ["glb", "gltf", "fbx", "tscn", "scn"]
 
 
@@ -100,7 +101,7 @@ static func save(strId: String, resRecipe: CharacterRecipe) -> String:
 	nodRoot.free()
 	if intError == OK:
 		DirAccess.make_dir_recursive_absolute(scene_path(strId).get_base_dir())
-		intError = ResourceSaver.save(scnOut, scene_path(strId))
+		intError = _write(scnOut, scene_path(strId))
 	if intError != OK:
 		return "Saving failed: %s" % error_string(intError)
 	# The one in memory too, or the editor would go on with the old one.
@@ -112,6 +113,22 @@ static func save(strId: String, resRecipe: CharacterRecipe) -> String:
 		ModelOverride.set_entry(strId, dicEntry)
 	ModelOverride.read_again()
 	return ""
+
+
+## Made somewhere else first, and only then put in its place. Written there directly, Godot reads the file it is still writing when it doesn't know it yet,
+## and prints "Parse Error" for a scene that is fine.
+static func _write(scnOut: PackedScene, strTo: String) -> Error:
+	var intId: int = ResourceLoader.get_resource_uid(strTo) if FileAccess.file_exists(strTo) else ResourceUID.INVALID_ID
+	if intId == ResourceUID.INVALID_ID:
+		intId = ResourceUID.create_id()
+	var intError: Error = ResourceSaver.save(scnOut, STR_HALFWAY)
+	if intError == OK:
+		intError = DirAccess.copy_absolute(STR_HALFWAY, strTo)
+	if intError == OK:
+		intError = ResourceSaver.set_uid(strTo, intId) # Godot gives ids only to files in the project.
+	if FileAccess.file_exists(STR_HALFWAY):
+		DirAccess.remove_absolute(STR_HALFWAY)
+	return intError
 
 
 ## Copies a file in, unless it is in the models folder already. The path it has there, or "" if that failed. A .gltf brings the files it points at.
