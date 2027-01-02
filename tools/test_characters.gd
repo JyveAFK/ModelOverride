@@ -223,6 +223,7 @@ func _check_tab() -> void:
 		_check(nodTab.fix_name(arrToFix[0]) != "", "button: %s" % nodTab.fix_name(arrToFix[0]))
 		nodTab.fix(arrToFix[0])
 		await process_frame
+	await _check_materials(nodTab)
 	nodTab.set_look("White", "tint", Color.GREEN)
 	await process_frame
 	_check(nodTab.state_of("demo/person")[0] == "ready", "the buttons fix them all: %s" % nodTab.state_of("demo/person")[0])
@@ -239,6 +240,57 @@ func _check_tab() -> void:
 	_check(ModelOverride.has_override("demo/person"), "for the game to find")
 	nodTab.queue_free()
 	await process_frame
+
+
+## Ready-made materials: for one look, and for all of them.
+func _check_materials(nodTab: CharactersTab) -> void:
+	var matReady: StandardMaterial3D = StandardMaterial3D.new()
+	matReady.albedo_color = Color.ORANGE
+	var strReady: String = STR_FOLDER + "/materials/ready.tres"
+	ResourceSaver.save(matReady, strReady)
+	var shdPlain: Shader = Shader.new()
+	shdPlain.code = "shader_type spatial;"
+	var matShader: ShaderMaterial = ShaderMaterial.new()
+	matShader.shader = shdPlain
+	var strShader: String = STR_FOLDER + "/materials/shader.tres"
+	ResourceSaver.save(matShader, strShader)
+	nodTab.set_look("White", "tint", Color.BLUE)
+	await nodTab.use_material(strReady, ["White"] as Array[String])
+	await process_frame
+	var dicNow: Dictionary[String, Material] = CharacterChecks.looks(nodTab.nodPreview.nodWho)
+	_check(dicNow["White"].resource_path == strReady, "a ready-made material is used as it is, without the colour set before")
+	_check(dicNow["Grey"].resource_path != strReady, "and only where it was asked for")
+	_check(_buttons(nodTab).has("ready") and _buttons(nodTab).has("Material…"), "its button has the material's name, the other one asks for one")
+	_press(nodTab, "Material for all…")
+	_check(nodTab.fdlPick.visible and nodTab.fdlPick.current_dir.ends_with("/materials"), "\"Material for all\" asks for a file, where the last one was (%s)" % nodTab.fdlPick.current_dir)
+	nodTab.fdlPick.hide()
+	nodTab.fdlPick.file_selected.emit(strShader)
+	await process_frame
+	await process_frame
+	dicNow = CharacterChecks.looks(nodTab.nodPreview.nodWho)
+	_check(dicNow.size() > 1 and dicNow.values().all(func(matOne: Material) -> bool: return matOne.resource_path == strShader), "one material goes on all %d, a shader too" % dicNow.size())
+	_check(nodTab.lblSaid.text.contains("all %d" % dicNow.size()), "and it says so: %s" % nodTab.lblSaid.text)
+	await nodTab.use_material(STR_FOLDER + "/characters/Teams.tscn", ["White"] as Array[String])
+	_check(nodTab.lblSaid.text.contains("isn't a material") and nodTab.recipe().dicLooks["White"]["material"].resource_path == strShader, "something else is refused")
+	_check(nodTab.save_picked(), "saves with materials")
+	# Whether the id stays when it is saved again can only be seen in the editor: Godot doesn't read ids from files outside it.
+	_check(FileAccess.get_file_as_string(CharacterFiles.scene_path("demo/person")).get_slice("\n", 0).contains("uid=\"uid://"), "and the scene has an id")
+	_check(not FileAccess.file_exists(CharacterFiles.STR_HALFWAY), "nothing is left lying about")
+	_check(CharacterFiles.open("demo/person").dicLooks["Grey"]["material"].resource_path == strShader, "the saved scene points at the material")
+	nodTab.recipe().dicLooks.clear()
+	nodTab.changed()
+	await process_frame
+
+
+static func _buttons(nodTab: CharactersTab) -> Array:
+	return nodTab.vbxForm.find_children("*", "Button", true, false).map(func(nodOne: Node) -> String: return (nodOne as Button).text)
+
+
+static func _press(nodTab: CharactersTab, strText: String) -> void:
+	for nodOne: Node in nodTab.vbxForm.find_children("*", "Button", true, false):
+		if (nodOne as Button).text == strText:
+			(nodOne as Button).pressed.emit()
+			return
 
 
 # ---------------------------------------------------------------- the stick person

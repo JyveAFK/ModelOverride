@@ -10,6 +10,9 @@ Blender. Reimporting a model that is in use makes Godot print one `p_element->da
 1 Jan 2027 (1.2): body shapes with limits for everybody and per class. Tried with a .glb from Blender 5.3 and with a 22-part character. Missing materials are no
 longer called a problem: they are set in Godot on purpose.
 
+2 Jan 2027 (1.3): ready-made materials first, for one or for all. The red "team.tscn:1 - Parse Error: ." on a first save came from Godot itself: with "safe save"
+off in the editor settings it looks for the id of a new scene in the file it has just emptied to write it. Scenes are now written elsewhere and then copied.
+
 Pieces:
 - `model_override.gd` (ModelOverride, static): settings in user://model_override.cfg,
   map in <folder>/model_map.cfg, registry in res://model_placeholders.cfg, finding by name,
